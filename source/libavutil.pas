@@ -1,5 +1,5 @@
 unit libavutil;
-
+
 {$IFDEF FPC}
 {$MODE Delphi}
 {$ENDIF}
@@ -365,25 +365,13 @@ const
   AV_CH_TOP_BACK_CENTER       = $00010000;
   AV_CH_TOP_BACK_RIGHT        = $00020000;
   AV_CH_STEREO_LEFT           = $20000000;
-  /// < Stereo downmix.
-  AV_CH_STEREO_RIGHT = $40000000;
-  /// < See AV_CH_STEREO_LEFT.
+  AV_CH_STEREO_RIGHT          = $40000000;
   AV_CH_WIDE_LEFT             = $0000000080000000;
   AV_CH_WIDE_RIGHT            = $0000000100000000;
   AV_CH_SURROUND_DIRECT_LEFT  = $0000000200000000;
   AV_CH_SURROUND_DIRECT_RIGHT = $0000000400000000;
   AV_CH_LOW_FREQUENCY_2       = $0000000800000000;
 
-  (* * Channel mask value used for AVCodecContext.request_channel_layout
-    to indicate that the user requests the channel order of the decoder output
-    to be the native codec channel order. *)
-  AV_CH_LAYOUT_NATIVE = $8000000000000000;
-
-  (* *
-    * @}
-    * @defgroup channel_mask_c Audio channel layouts
-    * @{
-    * *)
   AV_CH_LAYOUT_MONO              = (AV_CH_FRONT_CENTER);
   AV_CH_LAYOUT_STEREO            = (AV_CH_FRONT_LEFT or AV_CH_FRONT_RIGHT);
   AV_CH_LAYOUT_2POINT1           = (AV_CH_LAYOUT_STEREO or AV_CH_LOW_FREQUENCY);
@@ -415,111 +403,90 @@ const
   AV_CH_LAYOUT_STEREO_DOWNMIX = (AV_CH_STEREO_LEFT or AV_CH_STEREO_RIGHT);
 
 type
-  AVMatrixEncoding = ( //
+  AVMatrixEncoding = (
     AV_MATRIX_ENCODING_NONE, AV_MATRIX_ENCODING_DOLBY, AV_MATRIX_ENCODING_DPLII, AV_MATRIX_ENCODING_DPLIIX, AV_MATRIX_ENCODING_DPLIIZ,
     AV_MATRIX_ENCODING_DOLBYEX, AV_MATRIX_ENCODING_DOLBYHEADPHONE, AV_MATRIX_ENCODING_NB);
 
-  (* *
-    * Return a channel layout id that matches name, or 0 if no match is found.
-    *
-    * name can be one or several of the following notations,
-    * separated by '+' or '|':
-    * - the name of an usual channel layout (mono, stereo, 4.0, quad, 5.0,
-    *   5.0(side), 5.1, 5.1(side), 7.1, 7.1(wide), downmix);
-    * - the name of a single channel (FL, FR, FC, LFE, BL, BR, FLC, FRC, BC,
-    *   SL, SR, TC, TFL, TFC, TFR, TBL, TBC, TBR, DL, DR);
-    * - a number of channels, in decimal, followed by 'c', yielding
-    *   the default channel layout for that number of channels (@see
-    *   av_get_default_channel_layout);
-    * - a channel layout mask, in hexadecimal starting with "0x" (see the
-    *   AV_CH_* macros).
-    *
-    * Example: "stereo+FC" = "2c+FC" = "2c+1c" = "0x7"
-  *)
-  // uint64_t av_get_channel_layout(const char *name);
-function av_get_channel_layout(const name: PAnsiChar): uint64_t; cdecl; external avutil_dll;
-(* *
-  * Return a channel layout and the number of channels based on the specified name.
-  *
-  * This function is similar to (@see av_get_channel_layout), but can also parse
-  * unknown channel layout specifications.
-  *
-  * @param[in]  name             channel layout specification string
-  * @param[out] channel_layout   parsed channel layout (0 if unknown)
-  * @param[out] nb_channels      number of channels
-  *
-  * @return 0 on success, AVERROR(EINVAL) if the parsing fails.
-*)
-// int av_get_extended_channel_layout(const char *name, uint64_t* channel_layout, int* nb_channels);
-function av_get_extended_channel_layout(const name: PAnsiChar; var channel_layout: uint64_t; var nb_channels: int): int; cdecl; external avutil_dll;
-(* *
-  * Return a description of a channel layout.
-  * If nb_channels is <= 0, it is guessed from the channel_layout.
-  *
-  * @param buf put here the string containing the channel layout
-  * @param buf_size size in bytes of the buffer
-*)
-// void av_get_channel_layout_string(char *buf, int buf_size, int nb_channels, uint64_t channel_layout);
-procedure av_get_channel_layout_string(buf: PAnsiChar; buf_size: int; nb_channels: int; channel_layout: uint64_t); cdecl; external avutil_dll;
+  AVChannel = (
+    AV_CHAN_NONE = -1,
+    AV_CHAN_FRONT_LEFT = 0,
+    AV_CHAN_FRONT_RIGHT,
+    AV_CHAN_FRONT_CENTER,
+    AV_CHAN_LOW_FREQUENCY,
+    AV_CHAN_BACK_LEFT,
+    AV_CHAN_BACK_RIGHT,
+    AV_CHAN_FRONT_LEFT_OF_CENTER,
+    AV_CHAN_FRONT_RIGHT_OF_CENTER,
+    AV_CHAN_BACK_CENTER,
+    AV_CHAN_SIDE_LEFT,
+    AV_CHAN_SIDE_RIGHT,
+    AV_CHAN_TOP_CENTER,
+    AV_CHAN_TOP_FRONT_LEFT,
+    AV_CHAN_TOP_FRONT_CENTER,
+    AV_CHAN_TOP_FRONT_RIGHT,
+    AV_CHAN_TOP_BACK_LEFT,
+    AV_CHAN_TOP_BACK_CENTER,
+    AV_CHAN_TOP_BACK_RIGHT,
+    AV_CHAN_STEREO_LEFT = 29,
+    AV_CHAN_STEREO_RIGHT,
+    AV_CHAN_WIDE_LEFT,
+    AV_CHAN_WIDE_RIGHT,
+    AV_CHAN_SURROUND_DIRECT_LEFT,
+    AV_CHAN_SURROUND_DIRECT_RIGHT,
+    AV_CHAN_LOW_FREQUENCY_2,
+    AV_CHAN_TOP_SIDE_LEFT,
+    AV_CHAN_TOP_SIDE_RIGHT,
+    AV_CHAN_BOTTOM_FRONT_CENTER,
+    AV_CHAN_BOTTOM_FRONT_LEFT,
+    AV_CHAN_BOTTOM_FRONT_RIGHT,
+    AV_CHAN_UNUSED = $200,
+    AV_CHAN_UNKNOWN = $300,
+    AV_CHAN_AMBISONIC_BASE = $400,
+    AV_CHAN_AMBISONIC_END = $7ff
+  );
+  pAVChannel = ^AVChannel;
 
-(* *
-  * Append a description of a channel layout to a bprint buffer.
-*)
-// void av_bprint_channel_layout(struct AVBPrint *bp, int nb_channels, uint64_t channel_layout);
-procedure av_bprint_channel_layout(bp: pAVBPrint; nb_channels: int; channel_layout: uint64_t); cdecl; external avutil_dll;
-(* *
-  * Return the number of channels in the channel layout.
-*)
-// int av_get_channel_layout_nb_channels(uint64_t channel_layout);
-function av_get_channel_layout_nb_channels(channel_layout: uint64_t): int; cdecl; external avutil_dll;
-(* *
-  * Return default channel layout for a given number of channels.
-*)
-// int64_t av_get_default_channel_layout(int nb_channels);
-function av_get_default_channel_layout(nb_channels: int): int64_t; cdecl; external avutil_dll;
-(* *
-  * Get the index of a channel in channel_layout.
-  *
-  * @param channel a channel layout describing exactly one channel which must be
-  *                present in channel_layout.
-  *
-  * @return index of channel in channel_layout on success, a negative AVERROR
-  *         on error.
-*)
-// int av_get_channel_layout_channel_index(uint64_t channel_layout, uint64_t channel);
-function av_get_channel_layout_channel_index(channel_layout: uint64_t; channel: uint64_t): int; cdecl; external avutil_dll;
-(* *
-  * Get the channel with the given index in channel_layout.
-*)
-// uint64_t av_channel_layout_extract_channel(uint64_t channel_layout, int index);
-function av_channel_layout_extract_channel(channel_layout: uint64_t; index: int): uint64_t; cdecl; external avutil_dll;
-(* *
-  * Get the name of a given channel.
-  *
-  * @return channel name on success, NULL on error.
-*)
-// const char *av_get_channel_name(uint64_t channel);
-function av_get_channel_name(channel: uint64_t): PAnsiChar; cdecl; external avutil_dll;
-(* *
-  * Get the description of a given channel.
-  *
-  * @param channel  a channel layout with a single channel
-  * @return  channel description on success, NULL on error
-*)
-// const char *av_get_channel_description(uint64_t channel);
-function av_get_channel_description(channel: uint64_t): PAnsiChar; cdecl; external avutil_dll;
-(* *
-  * Get the value and name of a standard channel layout.
-  *
-  * @param[in]  index   index in an internal list, starting at 0
-  * @param[out] layout  channel layout mask
-  * @param[out] name    name of the layout
-  * @return  0  if the layout exists,
-  *          <0 if index is beyond the limits
-*)
-// int av_get_standard_channel_layout(unsigned index, uint64_t *layout, const char **name);
-function av_get_standard_channel_layout(index: unsigned; var layout: uint64_t; const name: ppAnsiChar): int; cdecl; external avutil_dll;
+  AVChannelOrder = (
+    AV_CHANNEL_ORDER_UNSPEC,
+    AV_CHANNEL_ORDER_NATIVE,
+    AV_CHANNEL_ORDER_CUSTOM,
+    AV_CHANNEL_ORDER_AMBISONIC
+  );
+  pAVChannelOrder = ^AVChannelOrder;
+
+  pAVChannelCustom = ^AVChannelCustom;
+  AVChannelCustom = record
+    id: AVChannel;
+    name: array[0..15] of AnsiChar;
+    opaque: Pointer;
+  end;
+
+  pAVChannelLayout = ^AVChannelLayout;
+  AVChannelLayout = record
+    order: AVChannelOrder;
+    nb_channels: int;
+    u: record
+      case Integer of
+        0: (mask: uint64_t);
+        1: (map: pAVChannelCustom);
+    end;
+    opaque: Pointer;
+  end;
+
+procedure av_channel_layout_default(var ch_layout: AVChannelLayout; nb_channels: int); cdecl; external avutil_dll;
+function av_channel_layout_from_mask(var ch_layout: AVChannelLayout; mask: uint64_t): int; cdecl; external avutil_dll;
+function av_channel_layout_from_string(var ch_layout: AVChannelLayout; const str: PAnsiChar): int; cdecl; external avutil_dll;
+function av_channel_layout_custom_init(var ch_layout: AVChannelLayout; nb_channels: int): int; cdecl; external avutil_dll;
+procedure av_channel_layout_uninit(var ch_layout: AVChannelLayout); cdecl; external avutil_dll;
+function av_channel_layout_copy(var dst: AVChannelLayout; const src: pAVChannelLayout): int; cdecl; external avutil_dll;
+function av_channel_layout_compare(const chl: pAVChannelLayout; const chl1: pAVChannelLayout): int; cdecl; external avutil_dll;
+function av_channel_layout_describe(const channel_layout: pAVChannelLayout; buf: PAnsiChar; buf_size: size_t): int; cdecl; external avutil_dll;
+function av_channel_layout_describe_bprint(const channel_layout: pAVChannelLayout; bp: pAVBPrint): int; cdecl; external avutil_dll;
+function av_channel_name(buf: PAnsiChar; buf_size: size_t; channel: AVChannel): int; cdecl; external avutil_dll;
+function av_channel_description(buf: PAnsiChar; buf_size: size_t; channel: AVChannel): int; cdecl; external avutil_dll;
+function av_channel_from_string(const name: PAnsiChar): AVChannel; cdecl; external avutil_dll;
 {$ENDREGION}
+
 {$REGION 'dict.h'}
 
 const
@@ -2174,441 +2141,48 @@ type
   pAVFrame = ^AVFrame;
 
   AVFrame = record
-    (* *
-      * pointer to the picture/channel planes.
-      * This might be different from the first allocated byte
-      *
-      * Some decoders access areas outside 0,0 - width,height, please
-      * see avcodec_align_dimensions2(). Some filters and swscale can read
-      * up to 16 bytes beyond the planes, if these filters are to be used,
-      * then 16 extra bytes must be allocated.
-      *
-      * NOTE: Except for hwaccel formats, pointers not needed by the format
-      * MUST be set to NULL.
-    *)
     data: TAVNDPArray_puint8_t;
-
-    (* *
-      * For video, size in bytes of each picture line.
-      * For audio, size in bytes of each plane.
-      *
-      * For audio, only linesize[0] may be set. For planar audio, each channel
-      * plane must be the same size.
-      *
-      * For video the linesizes should be multiples of the CPUs alignment
-      * preference, this is 16 or 32 for modern desktop CPUs.
-      * Some code requires such alignment other code can be slower without
-      * correct alignment, for yet other it makes no difference.
-      *
-      * @note The linesize may be larger than the size of usable data -- there
-      * may be extra padding present for performance reasons.
-    *)
     linesize: TAVNDPArray_int;
-
-    (* *
-      * pointers to the data planes/channels.
-      *
-      * For video, this should simply point to data[].
-      *
-      * For planar audio, each channel has a separate data pointer, and
-      * linesize[0] contains the size of each channel buffer.
-      * For packed audio, there is just one data pointer, and linesize[0]
-      * contains the total size of the buffer for all channels.
-      *
-      * Note: Both data and extended_data should always be set in a valid frame,
-      * but for planar audio with more channels that can fit in data,
-      * extended_data must be used in order to access all channels.
-    *)
     extended_data: ppuint8_t;
-
-    (* *
-      * @name Video dimensions
-      * Video frames only. The coded dimensions (in pixels) of the video frame,
-      * i.e. the size of the rectangle that contains some well-defined values.
-      *
-      * @note The part of the frame intended for display/presentation is further
-      * restricted by the @ref cropping "Cropping rectangle".
-      * @{
-    *)
     width, height: int;
-    (* *
-      * @}
-    *)
-
-    (* *
-      * number of audio samples (per channel) described by this frame
-    *)
     nb_samples: int;
-
-    (* *
-      * format of the frame, -1 if unknown or unset
-      * Values correspond to enum AVPixelFormat for video frames,
-      * enum AVSampleFormat for audio)
-    *)
     format: int;
-
-    (* *
-      * 1 -> keyframe, 0-> not
-    *)
-    key_frame: int;
-
-    (* *
-      * Picture type of the frame.
-    *)
     pict_type: AVPictureType;
-
-    (* *
-      * Sample aspect ratio for the video frame, 0/1 if unknown/unspecified.
-    *)
     sample_aspect_ratio: AVRational;
-
-    (* *
-      * Presentation timestamp in time_base units (time when frame should be shown to user).
-    *)
     pts: int64_t;
-
-{$IFDEF FF_API_PKT_PTS}
-    (* *
-      * PTS copied from the AVPacket that was decoded to produce this frame.
-      * @deprecated use the pts field instead
-    *)
-    // attribute_deprecated
-    pkt_pts: int64_t;
-{$ENDIF}
-    (* *
-      * DTS copied from the AVPacket that triggered returning this frame. (if frame threading isn't used)
-      * This is also the Presentation time of this AVFrame calculated from
-      * only AVPacket.dts values without pts values.
-    *)
     pkt_dts: int64_t;
-
-    (* *
-      * picture number in bitstream order
-    *)
-    coded_picture_number: int;
-    (* *
-      * picture number in display order
-    *)
-    display_picture_number: int;
-
-    (* *
-      * quality (between 1 (good) and FF_LAMBDA_MAX (bad))
-    *)
+    time_base: AVRational;
     quality: int;
-
-    (* *
-      * for some private data of the user
-    *)
     opaque: Pointer;
-
-{$IFDEF FF_API_ERROR_FRAME}
-    (* *
-      * @deprecated unused
-    *)
-    // attribute_deprecated
-    error: TAVNDPArray_puint8_t;
-{$ENDIF}
-    (* *
-      * When decoding, this signals how much the picture must be delayed.
-      * extra_delay = repeat_pict / (2*fps)
-    *)
     repeat_pict: int;
-
-    (* *
-      * The content of the picture is interlaced.
-    *)
-    interlaced_frame: int;
-
-    (* *
-      * If the content is interlaced, is top field displayed first.
-    *)
-    top_field_first: int;
-
-    (* *
-      * Tell user application that palette has changed from previous frame.
-    *)
-    palette_has_changed: int;
-
-    (* *
-      * reordered opaque 64 bits (generally an integer or a double precision float
-      * PTS but can be anything).
-      * The user sets AVCodecContext.reordered_opaque to represent the input at
-      * that time,
-      * the decoder reorders values as needed and sets AVFrame.reordered_opaque
-      * to exactly one of the values provided by the user through AVCodecContext.reordered_opaque
-    *)
-    reordered_opaque: int64_t;
-
-    (* *
-      * Sample rate of the audio data.
-    *)
     sample_rate: int;
-
-    (* *
-      * Channel layout of the audio data.
-    *)
-    channel_layout: uint64_t;
-
-    (* *
-      * AVBuffer references backing the data for this frame. If all elements of
-      * this array are NULL, then this frame is not reference counted. This array
-      * must be filled contiguously -- if buf[i] is non-NULL then buf[j] must
-      * also be non-NULL for all j < i.
-      *
-      * There may be at most one AVBuffer per data plane, so for video this array
-      * always contains all the references. For planar audio with more than
-      * AV_NUM_DATA_POINTERS channels, there may be more buffers than can fit in
-      * this array. Then the extra AVBufferRef pointers are stored in the
-      * extended_buf array.
-    *)
     buf: TAVNDPArray_pAVBufferRef;
-
-    (* *
-      * For planar audio which requires more than AV_NUM_DATA_POINTERS
-      * AVBufferRef pointers, this array will hold all the references which
-      * cannot fit into AVFrame.buf.
-      *
-      * Note that this is different from AVFrame.extended_data, which always
-      * contains all the pointers. This array only contains the extra pointers,
-      * which cannot fit into AVFrame.buf.
-      *
-      * This array is always allocated using av_malloc() by whoever constructs
-      * the frame. It is freed in av_frame_unref().
-    *)
     extended_buf: ppAVBufferRef;
-    (* *
-      * Number of elements in extended_buf.
-    *)
     nb_extended_buf: int;
-
     side_data: ppAVFrameSideData;
     nb_side_data: int;
-
-    (* *
-      * Frame flags, a combination of @ref lavu_frame_flags
-    *)
     flags: int;
-
-    (* *
-      * MPEG vs JPEG YUV range.
-      * - encoding: Set by user
-      * - decoding: Set by libavcodec
-    *)
     color_range: AVColorRange;
-
     color_primaries: AVColorPrimaries;
-
     color_trc: AVColorTransferCharacteristic;
-
-    (* *
-      * YUV colorspace type.
-      * - encoding: Set by user
-      * - decoding: Set by libavcodec
-    *)
     colorspace: AVColorSpace;
-
     chroma_location: AVChromaLocation;
-
-    (* *
-      * frame timestamp estimated using various heuristics, in stream time base
-      * - encoding: unused
-      * - decoding: set by libavcodec, read by user.
-    *)
     best_effort_timestamp: int64_t;
-
-    (* *
-      * reordered pos from the last AVPacket that has been input into the decoder
-      * - encoding: unused
-      * - decoding: Read by user.
-    *)
-    pkt_pos: int64_t;
-
-    (* *
-      * duration of the corresponding packet, expressed in
-      * AVStream->time_base units, 0 if unknown.
-      * - encoding: unused
-      * - decoding: Read by user.
-    *)
-    pkt_duration: int64_t;
-
-    (* *
-      * metadata.
-      * - encoding: Set by user.
-      * - decoding: Set by libavcodec.
-    *)
     metadata: pAVDictionary;
-
-    (* *
-      * decode error flags of the frame, set to a combination of
-      * FF_DECODE_ERROR_xxx flags if the decoder produced a frame, but there
-      * were errors during the decoding.
-      * - encoding: unused
-      * - decoding: set by libavcodec, read by user.
-    *)
     decode_error_flags: int;
-
-    (* *
-      * number of audio channels, only used for audio.
-      * - encoding: unused
-      * - decoding: Read by user.
-    *)
-    channels: int;
-
-    (* *
-      * size of the corresponding packet containing the compressed
-      * frame.
-      * It is set to a negative value if unknown.
-      * - encoding: unused
-      * - decoding: set by libavcodec, read by user.
-    *)
-    pkt_size: int;
-
-{$IFDEF FF_API_FRAME_QP}
-    (* *
-      * QP table
-    *)
-    // attribute_deprecated
-    qscale_table: pint8_t;
-    (* *
-      * QP store stride
-    *)
-    // attribute_deprecated
-    qstride: int;
-
-    // attribute_deprecated
-    qscale_type: int;
-
-    // attribute_deprecated
-    qp_table_buf: pAVBufferRef;
-{$ENDIF}
-    (* *
-      * For hwaccel-format frames, this should be a reference to the
-      * AVHWFramesContext describing the frame.
-    *)
     hw_frames_ctx: pAVBufferRef;
-
-    (* *
-      * AVBufferRef for free use by the API user. FFmpeg will never check the
-      * contents of the buffer ref. FFmpeg calls av_buffer_unref() on it when
-      * the frame is unreferenced. av_frame_copy_props() calls create a new
-      * reference with av_buffer_ref() for the target frame's opaque_ref field.
-      *
-      * This is unrelated to the opaque field, although it serves a similar
-      * purpose.
-    *)
     opaque_ref: pAVBufferRef;
-
-    (* *
-      * @anchor cropping
-      * @name Cropping
-      * Video frames only. The number of pixels to discard from the the
-      * top/bottom/left/right border of the frame to obtain the sub-rectangle of
-      * the frame intended for presentation.
-      * @{
-    *)
     crop_top: size_t;
     crop_bottom: size_t;
     crop_left: size_t;
     crop_right: size_t;
-    (* *
-      * @}
-    *)
-
-    (* *
-      * AVBufferRef for internal use by a single libav* library.
-      * Must not be used to transfer data between libraries.
-      * Has to be NULL when ownership of the frame leaves the respective library.
-      *
-      * Code outside the FFmpeg libs should never check or change the contents of the buffer ref.
-      *
-      * FFmpeg calls av_buffer_unref() on it when the frame is unreferenced.
-      * av_frame_copy_props() calls create a new reference with av_buffer_ref()
-      * for the target frame's private_ref field.
-    *)
-    private_ref: pAVBufferRef;
+    private_ref: Pointer;
+    ch_layout: AVChannelLayout;
+    duration: int64_t;
+    alpha_mode: int;
   end;
 
-{$IFDEF FF_API_FRAME_GET_SET}
 
-  (* *
-    * Accessors for some AVFrame fields. These used to be provided for ABI
-    * compatibility, and do not need to be used anymore.
-  *)
-  // attribute_deprecated
-  // int64_t av_frame_get_best_effort_timestamp(const AVFrame *frame);
-function av_frame_get_best_effort_timestamp(const frame: pAVFrame): int64_t; cdecl; external avutil_dll;
-// attribute_deprecated
-// void    av_frame_set_best_effort_timestamp(AVFrame *frame, int64_t val);
-procedure av_frame_set_best_effort_timestamp(frame: pAVFrame; val: int64_t); cdecl; external avutil_dll;
-// attribute_deprecated
-// int64_t av_frame_get_pkt_duration         (const AVFrame *frame);
-function av_frame_get_pkt_duration(const frame: pAVFrame): int64_t; cdecl; external avutil_dll;
-// attribute_deprecated
-// void    av_frame_set_pkt_duration         (AVFrame *frame, int64_t val);
-procedure av_frame_set_pkt_duration(frame: pAVFrame; val: int64_t); cdecl; external avutil_dll;
-// attribute_deprecated
-// int64_t av_frame_get_pkt_pos              (const AVFrame *frame);
-function av_frame_get_pkt_pos(const frame: pAVFrame): int64_t; cdecl; external avutil_dll;
-// attribute_deprecated
-// void    av_frame_set_pkt_pos              (AVFrame *frame, int64_t val);
-procedure av_frame_set_pkt_pos(frame: pAVFrame; val: int64_t); cdecl; external avutil_dll;
-// attribute_deprecated
-// int64_t av_frame_get_channel_layout       (const AVFrame *frame);
-function av_frame_get_channel_layout(const frame: pAVFrame): int64_t; cdecl; external avutil_dll;
-// attribute_deprecated
-// void    av_frame_set_channel_layout       (AVFrame *frame, int64_t val);
-procedure av_frame_set_channel_layout(frame: pAVFrame; val: int64_t); cdecl; external avutil_dll;
-// attribute_deprecated
-// int     av_frame_get_channels             (const AVFrame *frame);
-function av_frame_get_channels(const frame: pAVFrame): int; cdecl; external avutil_dll;
-// attribute_deprecated
-// void    av_frame_set_channels             (AVFrame *frame, int     val);
-procedure av_frame_set_channels(frame: pAVFrame; val: int); cdecl; external avutil_dll;
-// attribute_deprecated
-// int     av_frame_get_sample_rate          (const AVFrame *frame);
-function av_frame_get_sample_rate(const frame: pAVFrame): int; cdecl; external avutil_dll;
-// attribute_deprecated
-// void    av_frame_set_sample_rate          (AVFrame *frame, int     val);
-procedure av_frame_set_sample_rate(frame: pAVFrame; val: int); cdecl; external avutil_dll;
-// attribute_deprecated
-// AVDictionary *av_frame_get_metadata       (const AVFrame *frame);
-function av_frame_get_metadata(const frame: AVFrame): pAVDictionary; cdecl; external avutil_dll;
-// attribute_deprecated
-// void          av_frame_set_metadata       (AVFrame *frame, AVDictionary *val);
-procedure av_frame_set_metadata(frame: pAVFrame; val: pAVDictionary); cdecl; external avutil_dll;
-// attribute_deprecated
-// int     av_frame_get_decode_error_flags   (const AVFrame *frame);
-function av_frame_get_decode_error_flags(const frame: pAVFrame): int; cdecl; external avutil_dll;
-// attribute_deprecated
-// void    av_frame_set_decode_error_flags   (AVFrame *frame, int     val);
-procedure av_frame_set_decode_error_flags(frame: pAVFrame; val: int); cdecl; external avutil_dll;
-// attribute_deprecated
-// int     av_frame_get_pkt_size(const AVFrame *frame);
-function av_frame_get_pkt_size(const frame: pAVFrame): int; cdecl; external avutil_dll;
-// attribute_deprecated
-// void    av_frame_set_pkt_size(AVFrame *frame, int val);
-procedure av_frame_set_pkt_size(frame: AVFrame; val: int); cdecl; external avutil_dll;
-{$IFDEF FF_API_FRAME_QP}
-// attribute_deprecated
-// int8_t *av_frame_get_qp_table(AVFrame *f, int *stride, int *type);
-function av_frame_get_qp_table(f: pAVFrame; stride: pint; _type: pint): pint8_t; cdecl; external avutil_dll;
-// attribute_deprecated
-// int av_frame_set_qp_table(AVFrame *f, AVBufferRef *buf, int stride, int type);
-function av_frame_set_qp_table(f: pAVFrame; buf: pAVBufferRef; stride: int; _type: int): int; cdecl; external avutil_dll;
-{$ENDIF}
-// attribute_deprecated
-// enum AVColorSpace av_frame_get_colorspace(const AVFrame *frame);
-function av_frame_get_colorspace(const frame: pAVFrame): AVColorSpace; cdecl; external avutil_dll;
-// attribute_deprecated
-// void    av_frame_set_colorspace(AVFrame *frame, enum AVColorSpace val);
-procedure av_frame_set_colorspace(frame: pAVFrame; val: AVColorSpace); cdecl; external avutil_dll;
-// attribute_deprecated
-// enum AVColorRange av_frame_get_color_range(const AVFrame *frame);
-function av_frame_get_color_range(const frame: pAVFrame): AVColorRange; cdecl; external avutil_dll;
-// attribute_deprecated
-// void    av_frame_set_color_range(AVFrame *frame, enum AVColorRange val);
-procedure av_frame_set_color_range(frame: pAVFrame; val: AVColorRange); cdecl; external avutil_dll;
-{$ENDIF}
 (* *
   * Get the name of a colorspace.
   * @return a static string identifying the colorspace; can be NULL.
@@ -7528,7 +7102,7 @@ function av_mallocz(size: size_t): Pointer; cdecl; external avutil_dll;
   * @see av_malloc()
 *)
 // av_alloc_size(1, 2) void *av_malloc_array(size_t nmemb, size_t size);
-function av_malloc_array(nmemb: size_t; size: size_t): Pointer; cdecl; external avutil_dll;
+function av_malloc_array(nmemb: size_t; size: size_t): Pointer;
 (* *
   * Allocate a memory block for an array with av_mallocz().
   *
@@ -7543,14 +7117,14 @@ function av_malloc_array(nmemb: size_t; size: size_t): Pointer; cdecl; external 
   * @see av_malloc_array()
 *)
 // av_alloc_size(1, 2) void *av_mallocz_array(size_t nmemb, size_t size);
-function av_mallocz_array(nmemb: size_t; size: size_t): Pointer; cdecl; external avutil_dll;
+function av_mallocz_array(nmemb: size_t; size: size_t): Pointer;
 (* *
   * Non-inlined equivalent of av_mallocz_array().
   *
   * Created for symmetry with the calloc() C function.
 *)
 // void *av_calloc(size_t nmemb, size_t size) av_malloc_attrib;
-function av_calloc(nmemb: size_t; size: size_t): Pointer; cdecl; external avutil_dll;
+function av_calloc(nmemb: size_t; size: size_t): Pointer;
 (* *
   * Allocate, reallocate, or free a block of memory.
   *
@@ -9522,6 +9096,29 @@ begin
   r := t;
   Result := 0;
 end;
+
+function av_malloc_array(nmemb: size_t; size: size_t): Pointer;
+var
+  total: size_t;
+begin
+  if av_size_mult(nmemb, size, total) < 0 then
+    Exit(nil);
+  Result := av_malloc(total);
+end;
+
+function av_mallocz_array(nmemb: size_t; size: size_t): Pointer;
+var
+  total: size_t;
+begin
+  if av_size_mult(nmemb, size, total) < 0 then
+    Exit(nil);
+  Result := av_mallocz(total);
+end;
+
+function av_calloc(nmemb: size_t; size: size_t): Pointer;
+begin
+  Result := av_mallocz_array(nmemb, size);
+end;
 {$ENDREGION}
 {$REGION 'parseutils.h'}
 
@@ -9583,4 +9180,4 @@ end;
 {$ENDREGION}
 
 end.
-
+

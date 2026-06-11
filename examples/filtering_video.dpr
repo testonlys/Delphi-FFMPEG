@@ -2,6 +2,7 @@ program filtering_video;
 
 {$APPTYPE CONSOLE}
 {$R *.res}
+{$POINTERMATH ON}
 
 uses
   Winapi.Windows,
@@ -17,7 +18,6 @@ uses
   libswscale;
 
 const
-  _XOPEN_SOURCE = 600; (* for usleep *)
   cResourceMedia = '..\..\resource\';
   std_filename = cResourceMedia + '768x576.avi';
 
@@ -35,38 +35,35 @@ function open_input_file(const filename: pAnsiChar): Integer;
 Var
   ret: Integer;
   dec: pAVCodec;
+  stream: pAVStream;
 begin
   ret := avformat_open_input(fmt_ctx, filename, nil, nil);
   if (ret < 0) then
-  begin
-    // av_log(nil, AV_LOG_ERROR, 'Cannot open input file\n');
     Exit(ret);
-  end;
 
   ret := avformat_find_stream_info(fmt_ctx, nil);
   if (ret < 0) then
-  begin
-    // av_log(nil, AV_LOG_ERROR, 'Cannot find stream information\n');
     Exit(ret);
-  end;
 
   (* select the video stream *)
   ret := av_find_best_stream(fmt_ctx, AVMEDIA_TYPE_VIDEO, -1, -1, dec, 0);
   if (ret < 0) then
-  begin
-    // av_log(nil, AV_LOG_ERROR, 'Cannot find a video stream in the input file\n');
     Exit(ret);
-  end;
   video_stream_index := ret;
-  dec_ctx := fmt_ctx^.streams[video_stream_index]^.codec;
+  stream := fmt_ctx^.streams[video_stream_index];
+
+  dec_ctx := avcodec_alloc_context3(dec);
+  if not Assigned(dec_ctx) then
+    Exit(AVERROR_ENOMEM);
+
+  ret := avcodec_parameters_to_context(dec_ctx, stream^.codecpar);
+  if (ret < 0) then
+    Exit(ret);
 
   (* init the video decoder *)
   ret := avcodec_open2(dec_ctx, dec, nil);
   if (ret < 0) then
-  begin
-    // av_log(nil, AV_LOG_ERROR, 'Cannot open video decoder\n');
     Exit(ret);
-  end;
 
   Result := 0;
 end;
@@ -80,7 +77,6 @@ Var
   outputs: pAVFilterInOut;
   inputs: pAVFilterInOut;
   pix_fmts: array [0 .. 1] of AVPixelFormat;
-  buffersink_params: pAVBufferSinkParams;
 begin
   buffersrc := avfilter_get_by_name('buffer');
   buffersink := avfilter_get_by_name('buffersink');
@@ -92,33 +88,28 @@ begin
   filter_graph := avfilter_graph_alloc();
 
   (* buffer video source: the decoded frames from the decoder will be inserted here. *)
-  args := Format('video_size=%dx%d:pix_fmt=%d:time_base=%d/%d:pixel_aspect=%d/%d', [ //
-    dec_ctx^.width, //
-    dec_ctx^.height, //
-    Integer(dec_ctx^.pix_fmt), //
-    dec_ctx^.time_base.num, //
-    dec_ctx^.time_base.den, //
-    dec_ctx^.sample_aspect_ratio.num, //
-    dec_ctx^.sample_aspect_ratio.den //
+  args := Format('video_size=%dx%d:pix_fmt=%d:time_base=%d/%d:pixel_aspect=%d/%d', [
+    dec_ctx^.width,
+    dec_ctx^.height,
+    Integer(dec_ctx^.pix_fmt),
+    dec_ctx^.time_base.num,
+    dec_ctx^.time_base.den,
+    dec_ctx^.sample_aspect_ratio.num,
+    dec_ctx^.sample_aspect_ratio.den
     ]);
 
   ret := avfilter_graph_create_filter(buffersrc_ctx, buffersrc, 'in', pAnsiChar(args), nil, filter_graph);
   if (ret < 0) then
-  begin
-    // av_log(nil, AV_LOG_ERROR, 'Cannot create buffer source\n');
     Exit(ret);
-  end;
 
   (* buffer video sink: to terminate the filter chain. *)
-  buffersink_params := av_buffersink_params_alloc();
-  buffersink_params^.pixel_fmts := @pix_fmts;
-  ret := avfilter_graph_create_filter(buffersink_ctx, buffersink, 'out', nil, buffersink_params, filter_graph);
-  av_free(buffersink_params);
+  ret := avfilter_graph_create_filter(buffersink_ctx, buffersink, 'out', nil, nil, filter_graph);
   if (ret < 0) then
-  begin
-    // av_log(nil, AV_LOG_ERROR, 'Cannot create buffer sink\n');
     Exit(ret);
-  end;
+
+  ret := av_opt_set_int_list(buffersink_ctx, 'pix_fmts', @pix_fmts[0], SizeOf(AVPixelFormat), Ord(AV_PIX_FMT_NONE), AV_OPT_SEARCH_CHILDREN);
+  if (ret < 0) then
+    Exit(ret);
 
   (* Endpoints for the filter graph. *)
   outputs^.name := av_strdup('in');
@@ -147,28 +138,18 @@ Const
 Var
   x, y: Integer;
   p0, p: pByte;
-  delay: int64;
-  hConsole:THandle;
-  coordScreen:TCOORD;
+  hConsole: THandle;
+  coordScreen: TCOORD;
 begin
   if (vframe^.pts <> AV_NOPTS_VALUE) then
   begin
-    if (last_pts <> AV_NOPTS_VALUE) then
-    begin
-      (* sleep roughly the right amount of time;
-        * usleep is in microseconds, just like AV_TIME_BASE. *)
-      delay := av_rescale_q(vframe^.pts - last_pts, time_base, AV_TIME_BASE_Q);
-//      if (delay > 0) and (delay < 1000000) then
-//        sleep(delay);
-    end;
     last_pts := vframe^.pts;
   end;
 
   (* Trivial ASCII grayscale display. *)
   p0 := vframe^.data[0];
-//  Write(#33);
   hConsole := GetStdHandle(STD_OUTPUT_HANDLE);
-  FillChar(coordScreen,SizeOf(coordScreen),0);
+  FillChar(coordScreen, SizeOf(coordScreen), 0);
   SetConsoleCursorPosition(hConsole, coordScreen);
   for y := 0 to vframe^.height - 1 do
   begin
@@ -183,12 +164,46 @@ begin
   end;
 end;
 
+procedure decode_and_filter(packet: pAVPacket; vframe, filt_frame: pAVFrame);
+var
+  ret: Integer;
+begin
+  ret := avcodec_send_packet(dec_ctx, packet);
+  if ret < 0 then
+    Exit;
+
+  while ret >= 0 do
+  begin
+    ret := avcodec_receive_frame(dec_ctx, vframe);
+    if (ret = AVERROR_EAGAIN) or (ret = AVERROR_EOF) then
+      Break
+    else if ret < 0 then
+      Exit;
+
+    (* push the decoded frame into the filtergraph *)
+    if (av_buffersrc_add_frame_flags(buffersrc_ctx, vframe, AV_BUFFERSRC_FLAG_KEEP_REF) < 0) then
+      Break;
+
+    (* pull filtered frames from the filtergraph *)
+    while True do
+    begin
+      ret := av_buffersink_get_frame(buffersink_ctx, filt_frame);
+      if (ret = AVERROR_EAGAIN) or (ret = AVERROR_EOF) then
+        break;
+      if (ret < 0) then
+        Halt(1);
+      display_frame(filt_frame, buffersink_ctx^.inputs[0]^.time_base);
+      av_frame_unref(filt_frame);
+    end;
+    av_frame_unref(vframe);
+  end;
+end;
+
 Var
   ret: Integer;
   packet: AVPacket;
   vframe: pAVFrame = nil;
   filt_frame: pAVFrame = nil;
-  got_frame: Integer;
   filename: AnsiString;
   buf: array [0 .. 1023] of ansichar;
 
@@ -207,9 +222,6 @@ begin
     else
       filename := ParamStr(1);
 
-    avcodec_register_all();
-    av_register_all();
-    avfilter_register_all();
     avformat_network_init;
     try
       ret := open_input_file(pAnsiChar(filename));
@@ -222,52 +234,24 @@ begin
       (* read all packets *)
       while True do
       begin
-        ret := av_read_frame(fmt_ctx, packet);
+        ret := av_read_frame(fmt_ctx, @packet);
         if (ret < 0) then
           break;
 
         if (packet.stream_index = video_stream_index) then
         begin
-//          avcodec_get_frame_defaults(vframe);
-          got_frame := 0;
-          ret := avcodec_decode_video2(dec_ctx, vframe, got_frame, @packet);
-          if (ret < 0) then
-          begin
-            // av_log(nil, AV_LOG_ERROR, 'Error decoding video');
-            break;
-          end;
-
-          if got_frame <> 0 then
-          begin
-            vframe^.pts := av_frame_get_best_effort_timestamp(vframe);
-
-            (* push the decoded frame into the filtergraph *)
-            if (av_buffersrc_add_frame_flags(buffersrc_ctx, vframe, AV_BUFFERSRC_FLAG_KEEP_REF) < 0) then
-            begin
-              // av_log(nil, AV_LOG_ERROR, 'Error while feeding the filtergraph\n');
-              break;
-            end;
-
-            (* pull filtered frames from the filtergraph *)
-            while True do
-            begin
-              ret := av_buffersink_get_frame(buffersink_ctx, filt_frame);
-               if (ret = AVERROR_EAGAIN) or (ret = AVERROR_EOF) then
-                break;
-              if (ret < 0) then
-                Halt(1);
-              display_frame(filt_frame, buffersink_ctx^.inputs[0]^.time_base);
-              av_frame_unref(filt_frame);
-            end;
-          end;
+          decode_and_filter(@packet, vframe, filt_frame);
         end;
-        av_free_packet(packet);
+        av_packet_unref(@packet);
       end;
+      
+      (* flush filter graph *)
+      decode_and_filter(nil, vframe, filt_frame);
+
     finally
       avformat_network_deinit;
       avfilter_graph_free(filter_graph);
-      if Assigned(dec_ctx) then
-        avcodec_close(dec_ctx);
+      avcodec_free_context(dec_ctx);
       avformat_close_input(fmt_ctx);
       av_frame_free(vframe);
       av_frame_free(filt_frame);
@@ -276,12 +260,10 @@ begin
       begin
         av_strerror(ret, buf, sizeof(buf));
         Writeln('Error occurred: ', buf);
-        // Halt(1);
       end;
     end;
   except
     on E: Exception do
       Writeln(E.ClassName, ': ', E.Message);
   end;
-
 end.

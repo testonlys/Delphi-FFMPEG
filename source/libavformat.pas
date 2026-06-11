@@ -751,25 +751,6 @@ function avio_find_protocol_name(const url: PAnsiChar): PAnsiChar; cdecl; extern
 // int avio_check(const char *url, int flags);
 function avio_check(const url: PAnsiChar; flags: int): int; cdecl; external avformat_dll;
 (* *
-  * Move or rename a resource.
-  *
-  * @note url_src and url_dst should share the same protocol and authority.
-  *
-  * @param url_src url to resource to be moved
-  * @param url_dst new url to resource if the operation succeeded
-  * @return >=0 on success or negative on error.
-*)
-// int avpriv_io_move(const char *url_src, const char *url_dst);
-function avpriv_io_move(const url_src: PAnsiChar; const url_dst: PAnsiChar): int; cdecl; external avformat_dll;
-(* *
-  * Delete a resource.
-  *
-  * @param url resource to be deleted.
-  * @return >=0 on success or negative on error.
-*)
-// int avpriv_io_delete(const char *url);
-function avpriv_io_delete(const url: PAnsiChar): int; cdecl; external avformat_dll;
-(* *
   * Open directory for reading.
   *
   * @param s       directory read context. Pointer to a NULL pointer must be passed.
@@ -1483,6 +1464,10 @@ type
   ppAVStream = ^pAVStream;
   pAVProgram = ^AVProgram;
   ppAVProgram = ^pAVProgram;
+  AVStreamGroup = record
+  end;
+  pAVStreamGroup = ^AVStreamGroup;
+  ppAVStreamGroup = ^pAVStreamGroup;
 
   AVChapter = record
     id: int;               // < unique ID to identify the chapter
@@ -1683,581 +1668,81 @@ type
   *)
 
   AVFormatContext = record
-    (* *
-      * A class for logging and @ref avoptions. Set by avformat_alloc_context().
-      * Exports (de)muxer private options if they exist.
-    *)
     av_class: pAVClass;
-
-    (* *
-      * The input container format.
-      *
-      * Demuxing only, set by avformat_open_input().
-    *)
     iformat: pAVInputFormat;
-
-    (* *
-      * The output container format.
-      *
-      * Muxing only, must be set by the caller before avformat_write_header().
-    *)
     oformat: pAVOutputFormat;
-
-    (* *
-      * Format private data. This is an AVOptions-enabled struct
-      * if and only if iformat/oformat.priv_class is not NULL.
-      *
-      * - muxing: set by avformat_write_header()
-      * - demuxing: set by avformat_open_input()
-    *)
     priv_data: pointer;
-
-    (* *
-      * I/O context.
-      *
-      * - demuxing: either set by the user before avformat_open_input() (then
-      *             the user must close it manually) or set by avformat_open_input().
-      * - muxing: set by the user before avformat_write_header(). The caller must
-      *           take care of closing / freeing the IO context.
-      *
-      * Do NOT set this field if AVFMT_NOFILE flag is set in
-      * iformat/oformat.flags. In such a case, the (de)muxer will handle
-      * I/O in some other way and this field will be NULL.
-    *)
     pb: pAVIOContext;
-
-    (* stream info *)
-    (* *
-      * Flags signalling stream properties. A combination of AVFMTCTX_*.
-      * Set by libavformat.
-    *)
     ctx_flags: int;
-
-    (* *
-      * Number of elements in AVFormatContext.streams.
-      *
-      * Set by avformat_new_stream(), must not be modified by any other code.
-    *)
     nb_streams: unsigned_int;
-    (* *
-      * A list of all streams in the file. New streams are created with
-      * avformat_new_stream().
-      *
-      * - demuxing: streams are created by libavformat in avformat_open_input().
-      *             If AVFMTCTX_NOHEADER is set in ctx_flags, then new streams may also
-      *             appear in av_read_frame().
-      * - muxing: streams are created by the user before avformat_write_header().
-      *
-      * Freed by libavformat in avformat_free_context().
-    *)
     streams: ppAVStream;
-
-{$IFDEF FF_API_FORMAT_FILENAME}
-    (* *
-      * input or output filename
-      *
-      * - demuxing: set by avformat_open_input()
-      * - muxing: may be set by the caller before avformat_write_header()
-      *
-      * @deprecated Use url instead.
-    *)
-    // attribute_deprecated
-    filename: array [0 .. 1024 - 1] of AnsiChar;
-{$ENDIF}
-    (* *
-      * input or output URL. Unlike the old filename field, this field has no
-      * length restriction.
-      *
-      * - demuxing: set by avformat_open_input(), initialized to an empty
-      *             string if url parameter was NULL in avformat_open_input().
-      * - muxing: may be set by the caller before calling avformat_write_header()
-      *           (or avformat_init_output() if that is called first) to a string
-      *           which is freeable by av_free(). Set to an empty string if it
-      *           was NULL in avformat_init_output().
-      *
-      * Freed by libavformat in avformat_free_context().
-    *)
-    url: PAnsiChar;
-
-    (* *
-      * Position of the first frame of the component, in
-      * AV_TIME_BASE fractional seconds. NEVER set this value directly:
-      * It is deduced from the AVStream values.
-      *
-      * Demuxing only, set by libavformat.
-    *)
-    start_time: int64_t;
-
-    (* *
-      * Duration of the stream, in AV_TIME_BASE fractional
-      * seconds. Only set this value if you know none of the individual stream
-      * durations and also do not set any of them. This is deduced from the
-      * AVStream values if not set.
-      *
-      * Demuxing only, set by libavformat.
-    *)
-    duration: int64_t;
-
-    (* *
-      * Total stream bitrate in bit/s, 0 if not
-      * available. Never set it directly if the file_size and the
-      * duration are known as FFmpeg can compute it automatically.
-    *)
-    bit_rate: int64_t;
-
-    packet_size: unsigned_int;
-    max_delay: int;
-
-    (* *
-      * Flags modifying the (de)muxer behaviour. A combination of AVFMT_FLAG_*.
-      * Set by the user before avformat_open_input() / avformat_write_header().
-    *)
-    flags: int;
-
-    (* *
-      * Maximum size of the data read from input for determining
-      * the input container format.
-      * Demuxing only, set by the caller before avformat_open_input().
-    *)
-    robesize: int64_t;
-
-    (* *
-      * Maximum duration (in AV_TIME_BASE units) of the data read
-      * from input in avformat_find_stream_info().
-      * Demuxing only, set by the caller before avformat_find_stream_info().
-      * Can be set to 0 to let avformat choose using a heuristic.
-    *)
-    ax_analyze_duration: int64_t;
-
-    key: puint8_t;
-    keylen: int;
-
-    nb_programs: unsigned_int;
-    programs: ppAVProgram;
-
-    (* *
-      * Forced video codec_id.
-      * Demuxing: Set by user.
-    *)
-    video_codec_id: AVCodecID;
-
-    (* *
-      * Forced audio codec_id.
-      * Demuxing: Set by user.
-    *)
-    audio_codec_id: AVCodecID;
-
-    (* *
-      * Forced subtitle codec_id.
-      * Demuxing: Set by user.
-    *)
-    subtitle_codec_id: AVCodecID;
-
-    (* *
-      * Maximum amount of memory in bytes to use for the index of each stream.
-      * If the index exceeds this size, entries will be discarded as
-      * needed to maintain a smaller size. This can lead to slower or less
-      * accurate seeking (depends on demuxer).
-      * Demuxers for which a full in-memory index is mandatory will ignore
-      * this.
-      * - muxing: unused
-      * - demuxing: set by user
-    *)
-    max_index_size: unsigned_int;
-
-    (* *
-      * Maximum amount of memory in bytes to use for buffering frames
-      * obtained from realtime capture devices.
-    *)
-    max_picture_buffer: unsigned_int;
-
-    (* *
-      * Number of chapters in AVChapter array.
-      * When muxing, chapters are normally written in the file header,
-      * so nb_chapters should normally be initialized before write_header
-      * is called. Some muxers (e.g. mov and mkv) can also write chapters
-      * in the trailer.  To write chapters in the trailer, nb_chapters
-      * must be zero when write_header is called and non-zero when
-      * write_trailer is called.
-      * - muxing: set by user
-      * - demuxing: set by libavformat
-    *)
+    nb_stream_groups: unsigned_int;
+    stream_groups: ppAVStreamGroup;
     nb_chapters: unsigned_int;
     chapters: ppAVChapter;
-
-    (* *
-      * Metadata that applies to the whole file.
-      *
-      * - demuxing: set by libavformat in avformat_open_input()
-      * - muxing: may be set by the caller before avformat_write_header()
-      *
-      * Freed by libavformat in avformat_free_context().
-    *)
-    metadata: pAVDictionary;
-
-    (* *
-      * Start time of the stream in real world time, in microseconds
-      * since the Unix epoch (00:00 1st January 1970). That is, pts=0 in the
-      * stream was captured at this real world time.
-      * - muxing: Set by the caller before avformat_write_header(). If set to
-      *           either 0 or AV_NOPTS_VALUE, then the current wall-time will
-      *           be used.
-      * - demuxing: Set by libavformat. AV_NOPTS_VALUE if unknown. Note that
-      *             the value may become known after some number of frames
-      *             have been received.
-    *)
-    start_time_realtime: int64_t;
-
-    (* *
-      * The number of frames used for determining the framerate in
-      * avformat_find_stream_info().
-      * Demuxing only, set by the caller before avformat_find_stream_info().
-    *)
-    fps_probe_size: int;
-
-    (* *
-      * Error recognition; higher values will detect more errors but may
-      * misdetect some more or less valid parts as errors.
-      * Demuxing only, set by the caller before avformat_open_input().
-    *)
-    error_recognition: int;
-
-    (* *
-      * Custom interrupt callbacks for the I/O layer.
-      *
-      * demuxing: set by the user before avformat_open_input().
-      * muxing: set by the user before avformat_write_header()
-      * (mainly useful for AVFMT_NOFILE formats). The callback
-      * should also be passed to avio_open2() if it's used to
-      * open the file.
-    *)
-    interrupt_callback: AVIOInterruptCB;
-
-    (* *
-      * Flags to enable debugging.
-    *)
-    debug: int;
-
-    (* *
-      * Maximum buffering duration for interleaving.
-      *
-      * To ensure all the streams are interleaved correctly,
-      * av_interleaved_write_frame() will wait until it has at least one packet
-      * for each stream before actually writing any packets to the output file.
-      * When some streams are "sparse" (i.e. there are large gaps between
-      * successive packets), this can result in excessive buffering.
-      *
-      * This field specifies the maximum difference between the timestamps of the
-      * first and the last packet in the muxing queue, above which libavformat
-      * will output a packet regardless of whether it has queued a packet for all
-      * the streams.
-      *
-      * Muxing only, set by the caller before avformat_write_header().
-    *)
-    max_interleave_delta: int64_t;
-
-    (* *
-      * Allow non-standard and experimental extension
-      * @see AVCodecContext.strict_std_compliance
-    *)
-    strict_std_compliance: int;
-
-    (* *
-      * Flags for the user to detect events happening on the file. Flags must
-      * be cleared by the user once the event has been handled.
-      * A combination of AVFMT_EVENT_FLAG_*.
-    *)
-    event_flags: int;
-
-    (* *
-      * Maximum number of packets to read while waiting for the first timestamp.
-      * Decoding only.
-    *)
-    max_ts_probe: int;
-
-    (* *
-      * Avoid negative timestamps during muxing.
-      * Any value of the AVFMT_AVOID_NEG_TS_* constants.
-      * Note, this only works when using av_interleaved_write_frame. (interleave_packet_per_dts is in use)
-      * - muxing: Set by user
-      * - demuxing: unused
-    *)
-    avoid_negative_ts: int;
-
-    (* *
-      * Transport stream id.
-      * This will be moved into demuxer private options. Thus no API/ABI compatibility
-    *)
-    ts_id: int;
-
-    (* *
-      * Audio preload in microseconds.
-      * Note, not all formats support this and unpredictable things may happen if it is used when not supported.
-      * - encoding: Set by user
-      * - decoding: unused
-    *)
-    audio_preload: int;
-
-    (* *
-      * Max chunk time in microseconds.
-      * Note, not all formats support this and unpredictable things may happen if it is used when not supported.
-      * - encoding: Set by user
-      * - decoding: unused
-    *)
-    max_chunk_duration: int;
-
-    (* *
-      * Max chunk size in bytes
-      * Note, not all formats support this and unpredictable things may happen if it is used when not supported.
-      * - encoding: Set by user
-      * - decoding: unused
-    *)
-    max_chunk_size: int;
-
-    (* *
-      * forces the use of wallclock timestamps as pts/dts of packets
-      * This has undefined results in the presence of B frames.
-      * - encoding: unused
-      * - decoding: Set by user
-    *)
-    use_wallclock_as_timestamps: int;
-
-    (* *
-      * avio flags, used to force AVIO_FLAG_DIRECT.
-      * - encoding: unused
-      * - decoding: Set by user
-    *)
-    avio_flags: int;
-
-    (* *
-      * The duration field can be estimated through various ways, and this field can be used
-      * to know how the duration was estimated.
-      * - encoding: unused
-      * - decoding: Read by user
-    *)
-    duration_estimation_method: AVDurationEstimationMethod;
-
-    (* *
-      * Skip initial bytes when opening stream
-      * - encoding: unused
-      * - decoding: Set by user
-    *)
-    skip_initial_bytes: int64_t;
-
-    (* *
-      * Correct single timestamp overflows
-      * - encoding: unused
-      * - decoding: Set by user
-    *)
-    correct_ts_overflow: unsigned_int;
-
-    (* *
-      * Force seeking to any (also non key) frames.
-      * - encoding: unused
-      * - decoding: Set by user
-    *)
-    seek2any: int;
-
-    (* *
-      * Flush the I/O context after each packet.
-      * - encoding: Set by user
-      * - decoding: unused
-    *)
-    flush_packets: int;
-
-    (* *
-      * format probing score.
-      * The maximal score is AVPROBE_SCORE_MAX, its set when the demuxer probes
-      * the format.
-      * - encoding: unused
-      * - decoding: set by avformat, read by user
-    *)
-    probe_score: int;
-
-    (* *
-      * number of bytes to read maximally to identify format.
-      * - encoding: unused
-      * - decoding: set by user
-    *)
-    format_probesize: int;
-
-    (* *
-      * ',' separated list of allowed decoders.
-      * If NULL then all are allowed
-      * - encoding: unused
-      * - decoding: set by user
-    *)
-    codec_whitelist: PAnsiChar;
-
-    (* *
-      * ',' separated list of allowed demuxers.
-      * If NULL then all are allowed
-      * - encoding: unused
-      * - decoding: set by user
-    *)
-    format_whitelist: PAnsiChar;
-
-    (* *
-      * An opaque field for libavformat internal usage.
-      * Must not be accessed in any way by callers.
-    *)
-    internal: pAVFormatInternal;
-
-    (* *
-      * IO repositioned flag.
-      * This is set by avformat when the underlaying IO context read pointer
-      * is repositioned, for example when doing byte based seeking.
-      * Demuxers can use the flag to detect such changes.
-    *)
-    io_repositioned: int;
-
-    (* *
-      * Forced video codec.
-      * This allows forcing a specific decoder, even when there are multiple with
-      * the same codec_id.
-      * Demuxing: Set by user
-    *)
-    video_codec: pAVCodec;
-
-    (* *
-      * Forced audio codec.
-      * This allows forcing a specific decoder, even when there are multiple with
-      * the same codec_id.
-      * Demuxing: Set by user
-    *)
-    audio_codec: pAVCodec;
-
-    (* *
-      * Forced subtitle codec.
-      * This allows forcing a specific decoder, even when there are multiple with
-      * the same codec_id.
-      * Demuxing: Set by user
-    *)
-    subtitle_codec: pAVCodec;
-
-    (* *
-      * Forced data codec.
-      * This allows forcing a specific decoder, even when there are multiple with
-      * the same codec_id.
-      * Demuxing: Set by user
-    *)
-    data_codec: pAVCodec;
-
-    (* *
-      * Number of bytes to be written as padding in a metadata header.
-      * Demuxing: Unused.
-      * Muxing: Set by user via av_format_set_metadata_header_padding.
-    *)
-    metadata_header_padding: int;
-
-    (* *
-      * User data.
-      * This is a place for some private data of the user.
-    *)
-    opaque: pointer;
-
-    (* *
-      * Callback used by devices to communicate with application.
-    *)
-    control_message_cb: Tav_format_control_message;
-
-    (* *
-      * Output timestamp offset, in microseconds.
-      * Muxing: set by user
-    *)
-    output_ts_offset: int64_t;
-
-    (* *
-      * dump format separator.
-      * can be ", " or "\n      " or anything else
-      * - muxing: Set by user.
-      * - demuxing: Set by user.
-    *)
-    dump_separator: puint8_t;
-
-    (* *
-      * Forced Data codec_id.
-      * Demuxing: Set by user.
-    *)
+    url: PAnsiChar;
+    start_time: int64_t;
+    duration: int64_t;
+    bit_rate: int64_t;
+    packet_size: unsigned_int;
+    max_delay: int;
+    flags: int;
+    probesize: int64_t;
+    max_analyze_duration: int64_t;
+    key: puint8_t;
+    keylen: int;
+    nb_programs: unsigned_int;
+    programs: ppAVProgram;
+    video_codec_id: AVCodecID;
+    audio_codec_id: AVCodecID;
+    subtitle_codec_id: AVCodecID;
     data_codec_id: AVCodecID;
-
-{$IFDEF FF_API_OLD_OPEN_CALLBACKS}
-    (* *
-      * Called to open further IO contexts when needed for demuxing.
-      *
-      * This can be set by the user application to perform security checks on
-      * the URLs before opening them.
-      * The function should behave like avio_open2(), AVFormatContext is provided
-      * as contextual information and to reach AVFormatContext.opaque.
-      *
-      * If NULL then some simple checks are used together with avio_open2().
-      *
-      * Must not be accessed directly from outside avformat.
-      * @See av_format_set_open_cb()
-      *
-      * Demuxing: Set by user.
-      *
-      * @deprecated Use io_open and io_close.
-    *)
-    // attribute_deprecated
-    // int (*open_cb)(struct AVFormatContext *s, AVIOContext **p, const char *url, int flags, const AVIOInterruptCB *int_cb, AVDictionary **options);
-    open_cb: function(s: pAVFormatContext; var p: pAVIOContext; const url: PAnsiChar; flags: int; const int_cb: pAVIOInterruptCB; var options: pAVDictionary)
-      : int; cdecl;
-{$ENDIF}
-    (* *
-      * ',' separated list of allowed protocols.
-      * - encoding: unused
-      * - decoding: set by user
-    *)
-    protocol_whitelist: PAnsiChar;
-
-    (* *
-      * A callback for opening new IO streams.
-      *
-      * Whenever a muxer or a demuxer needs to open an IO stream (typically from
-      * avformat_open_input() for demuxers, but for certain formats can happen at
-      * other times as well), it will call this callback to obtain an IO context.
-      *
-      * @param s the format context
-      * @param pb on success, the newly opened IO context should be returned here
-      * @param url the url to open
-      * @param flags a combination of AVIO_FLAG_*
-      * @param options a dictionary of additional options, with the same
-      *                semantics as in avio_open2()
-      * @return 0 on success, a negative AVERROR code on failure
-      *
-      * @note Certain muxers and demuxers do nesting, i.e. they open one or more
-      * additional internal format contexts. Thus the AVFormatContext pointer
-      * passed to this callback may be different from the one facing the caller.
-      * It will, however, have the same 'opaque' field.
-    *)
-    // int (*io_open)(struct AVFormatContext *s, AVIOContext **pb, const char *url, int flags, AVDictionary **options);
-    io_open: function(s: pAVFormatContext; var pb: pAVIOContext; const url: PAnsiChar; flags: int; var options: pAVDictionary): int; cdecl;
-
-    (* *
-      * A callback for closing the streams opened with AVFormatContext.io_open().
-    *)
-    // void (*io_close)(struct AVFormatContext *s, AVIOContext *pb);
-    io_close: procedure(s: pAVFormatContext; pb: pAVIOContext); cdecl;
-    (* *
-      * ',' separated list of disallowed protocols.
-      * - encoding: unused
-      * - decoding: set by user
-    *)
-    protocol_blacklist: PAnsiChar;
-
-    (* *
-      * The maximum number of streams.
-      * - encoding: unused
-      * - decoding: set by user
-    *)
+    metadata: pAVDictionary;
+    start_time_realtime: int64_t;
+    fps_probe_size: int;
+    error_recognition: int;
+    interrupt_callback: AVIOInterruptCB;
+    debug: int;
     max_streams: int;
-    (*
-      * Skip duration calcuation in estimate_timings_from_pts.
-      * - encoding: unused
-      * - decoding: set by user
-    *)
+    max_index_size: unsigned_int;
+    max_picture_buffer: unsigned_int;
+    max_interleave_delta: int64_t;
+    max_ts_probe: int;
+    max_chunk_duration: int;
+    max_chunk_size: int;
+    max_probe_packets: int;
+    strict_std_compliance: int;
+    event_flags: int;
+    avoid_negative_ts: int;
+    audio_preload: int;
+    use_wallclock_as_timestamps: int;
     skip_estimate_duration_from_pts: int;
+    avio_flags: int;
+    duration_estimation_method: AVDurationEstimationMethod;
+    skip_initial_bytes: int64_t;
+    correct_ts_overflow: unsigned_int;
+    seek2any: int;
+    flush_packets: int;
+    probe_score: int;
+    format_probesize: int;
+    codec_whitelist: PAnsiChar;
+    format_whitelist: PAnsiChar;
+    protocol_whitelist: PAnsiChar;
+    protocol_blacklist: PAnsiChar;
+    io_repositioned: int;
+    video_codec: pAVCodec;
+    audio_codec: pAVCodec;
+    subtitle_codec: pAVCodec;
+    data_codec: pAVCodec;
+    metadata_header_padding: int;
+    opaque: pointer;
+    control_message_cb: Tav_format_control_message;
+    output_ts_offset: int64_t;
+    dump_separator: puint8_t;
+    io_open: function(s: pAVFormatContext; var pb: pAVIOContext; const url: PAnsiChar; flags: int; var options: pAVDictionary): int; cdecl;
+    io_close2: function(s: pAVFormatContext; pb: pAVIOContext): int; cdecl;
+    duration_probesize: int64_t;
+    name: PAnsiChar;
   end;
 
   (* input/output formats *)
@@ -2510,321 +1995,24 @@ type
   *)
 
   AVStream = record
+    av_class: pAVClass;
     index: int; (* *< stream index in AVFormatContext *)
-    (* *
-      * Format-specific stream ID.
-      * decoding: set by libavformat
-      * encoding: set by the user, replaced by libavformat if left unset
-    *)
-    id: int;
-{$IFDEF FF_API_LAVF_AVCTX}
-    (* *
-      * @deprecated use the codecpar struct instead
-    *)
-    // attribute_deprecated
-    codec: pAVCodecContext;
-{$ENDIF}
-    priv_data: pointer;
-
-    (* *
-      * This is the fundamental unit of time (in seconds) in terms
-      * of which frame timestamps are represented.
-      *
-      * decoding: set by libavformat
-      * encoding: May be set by the caller before avformat_write_header() to
-      *           provide a hint to the muxer about the desired timebase. In
-      *           avformat_write_header(), the muxer will overwrite this field
-      *           with the timebase that will actually be used for the timestamps
-      *           written into the file (which may or may not be related to the
-      *           user-provided one, depending on the format).
-    *)
-    time_base: AVRational;
-
-    (* *
-      * Decoding: pts of the first frame of the stream in presentation order, in stream time base.
-      * Only set this if you are absolutely 100% sure that the value you set
-      * it to really is the pts of the first frame.
-      * This may be undefined (AV_NOPTS_VALUE).
-      * @note The ASF header does NOT contain a correct start_time the ASF
-      * demuxer must NOT set this.
-    *)
-    start_time: int64_t;
-
-    (* *
-      * Decoding: duration of the stream, in stream time base.
-      * If a source file does not specify a duration, but does specify
-      * a bitrate, this value will be estimated from bitrate and file size.
-      *
-      * Encoding: May be set by the caller before avformat_write_header() to
-      * provide a hint to the muxer about the estimated duration.
-    *)
-    duration: int64_t;
-
-    nb_frames: int64_t; // < number of frames in this stream if known or 0
-
-    disposition: int; (* *< AV_DISPOSITION_* bit field *)
-
-    discard: AVDiscard; // < Selects which packets can be discarded at will and do not need to be demuxed.
-
-    (* *
-      * sample aspect ratio (0 if unknown)
-      * - encoding: Set by user.
-      * - decoding: Set by libavformat.
-    *)
-    sample_aspect_ratio: AVRational;
-
-    metadata: pAVDictionary;
-
-    (* *
-      * Average framerate
-      *
-      * - demuxing: May be set by libavformat when creating the stream or in
-      *             avformat_find_stream_info().
-      * - muxing: May be set by the caller before avformat_write_header().
-    *)
-    avg_frame_rate: AVRational;
-
-    (* *
-      * For streams with AV_DISPOSITION_ATTACHED_PIC disposition, this packet
-      * will contain the attached picture.
-      *
-      * decoding: set by libavformat, must not be modified by the caller.
-      * encoding: unused
-    *)
-    attached_pic: AVPacket;
-
-    (* *
-      * An array of side data that applies to the whole stream (i.e. the
-      * container does not allow it to change between packets).
-      *
-      * There may be no overlap between the side data in this array and side data
-      * in the packets. I.e. a given side data is either exported by the muxer
-      * (demuxing) / set by the caller (muxing) in this array, then it never
-      * appears in the packets, or the side data is exported / sent through
-      * the packets (always in the first packet where the value becomes known or
-      * changes), then it does not appear in this array.
-      *
-      * - demuxing: Set by libavformat when the stream is created.
-      * - muxing: May be set by the caller before avformat_write_header().
-      *
-      * Freed by libavformat in avformat_free_context().
-      *
-      * @see av_format_inject_global_side_data()
-    *)
-    side_data: pAVPacketSideData;
-    (* *
-      * The number of elements in the AVStream.side_data array.
-    *)
-    nb_side_data: int;
-
-    (* *
-      * Flags for the user to detect events happening on the stream. Flags must
-      * be cleared by the user once the event has been handled.
-      * A combination of AVSTREAM_EVENT_FLAG_*.
-    *)
-    event_flags: int;
-    (* *
-      * Real base framerate of the stream.
-      * This is the lowest framerate with which all timestamps can be
-      * represented accurately (it is the least common multiple of all
-      * framerates in the stream). Note, this value is just a guess!
-      * For example, if the time base is 1/90000 and all frames have either
-      * approximately 3600 or 1800 timer ticks, then r_frame_rate will be 50/1.
-    *)
-    r_frame_rate: AVRational;
-
-{$IFDEF FF_API_LAVF_FFSERVER}
-    (* *
-      * String containing pairs of key and values describing recommended encoder configuration.
-      * Pairs are separated by ','.
-      * Keys are separated from values by '='.
-      *
-      * @deprecated unused
-    *)
-    // attribute_deprecated
-    recommended_encoder_configuration: PAnsiChar;
-{$ENDIF}
-    (* *
-      * Codec parameters associated with this stream. Allocated and freed by
-      * libavformat in avformat_new_stream() and avformat_free_context()
-      * respectively.
-      *
-      * - demuxing: filled by libavformat on stream creation or in
-      *             avformat_find_stream_info()
-      * - muxing: filled by the caller before avformat_write_header()
-    *)
+    id: int; (* *< Format-specific stream ID *)
     codecpar: pAVCodecParameters;
-    (* *
-      * Stream information used internally by avformat_find_stream_info()
-    *)
-    info: pAVStream_info;
-
-    pts_wrap_bits: int; (* *< number of bits in pts (used for wrapping control) *)
-
-    // Timestamp generation support:
-    (* *
-      * Timestamp corresponding to the last dts sync point.
-      *
-      * Initialized when AVCodecParserContext.dts_sync_point >= 0 and
-      * a DTS is received from the underlying container. Otherwise set to
-      * AV_NOPTS_VALUE by default.
-    *)
-    first_dts: int64_t;
-    cur_dts: int64_t;
-    last_IP_pts: int64_t;
-    last_IP_duration: int;
-
-    (* *
-      * Number of packets to buffer for codec probing
-    *)
-    probe_packets: int;
-
-    (* *
-      * Number of frames that have been demuxed during avformat_find_stream_info()
-    *)
-    codec_info_nb_frames: int;
-
-    (* av_read_frame() support *)
-    need_parsing: AVStreamParseType;
-    parser: pAVCodecParserContext;
-
-    (* *
-      * last packet in packet_buffer for this stream when muxing.
-    *)
-    last_in_packet_buffer: pAVPacketList;
-    probe_data: AVProbeData;
-
-    pts_buffer: Tpts_buffer_int64_t;
-
-    index_entries: pAVIndexEntry; (* *< Only used if the format does not
-      support seeking natively. *)
-    nb_index_entries: int;
-    index_entries_allocated_size: unsigned_int;
-
-    (* *
-      * Stream Identifier
-      * This is the MPEG-TS stream identifier +1
-      * 0 means unknown
-    *)
-    stream_identifier: int;
-
-    (*
-      * Details of the MPEG-TS program which created this stream.
-    *)
-    program_num: int;
-    pmt_version: int;
-    pmt_stream_idx: int;
-
-    interleaver_chunk_size: int64_t;
-    interleaver_chunk_duration: int64_t;
-
-    (* *
-      * stream probing state
-      * -1   -> probing finished
-      *  0   -> no probing requested
-      * rest -> perform probing with request_probe being the minimum score to accept.
-      * NOT PART OF PUBLIC API
-    *)
-    request_probe: int;
-    (* *
-      * Indicates that everything up to the next keyframe
-      * should be discarded.
-    *)
-    skip_to_keyframe: int;
-
-    (* *
-      * Number of samples to skip at the start of the frame decoded from the next packet.
-    *)
-    skip_samples: int;
-
-    (* *
-      * If not 0, the number of samples that should be skipped from the start of
-      * the stream (the samples are removed from packets with pts==0, which also
-      * assumes negative timestamps do not happen).
-      * Intended for use with formats such as mp3 with ad-hoc gapless audio
-      * support.
-    *)
-    start_skip_samples: int64_t;
-
-    (* *
-      * If not 0, the first audio sample that should be discarded from the stream.
-      * This is broken by design (needs global sample count), but can't be
-      * avoided for broken by design formats such as mp3 with ad-hoc gapless
-      * audio support.
-    *)
-    first_discard_sample: int64_t;
-
-    (* *
-      * The sample after last sample that is intended to be discarded after
-      * first_discard_sample. Works on frame boundaries only. Used to prevent
-      * early EOF if the gapless info is broken (considered concatenated mp3s).
-    *)
-    last_discard_sample: int64_t;
-
-    (* *
-      * Number of internally decoded frames, used internally in libavformat, do not access
-      * its lifetime differs from info which is why it is not in that structure.
-    *)
-    nb_decoded_frames: int;
-
-    (* *
-      * Timestamp offset added to timestamps before muxing
-      * NOT PART OF PUBLIC API
-    *)
-    mux_ts_offset: int64_t;
-
-    (* *
-      * Internal data to check for wrapping of the time stamp
-    *)
-    pts_wrap_reference: int64_t;
-
-    (* *
-      * Options for behavior, when a wrap is detected.
-      *
-      * Defined by AV_PTS_WRAP_ values.
-      *
-      * If correction is enabled, there are two possibilities:
-      * If the first time stamp is near the wrap point, the wrap offset
-      * will be subtracted, which will create negative time stamps.
-      * Otherwise the offset will be added.
-    *)
-    pts_wrap_behavior: int;
-
-    (* *
-      * Internal data to prevent doing update_initial_durations() twice
-    *)
-    update_initial_durations_done: int;
-
-    (* *
-      * Internal data to generate dts from pts
-    *)
-    pts_reorder_error: Tpts_buffer_int64_t;
-    pts_reorder_error_count: Tpts_reorder_error_count_uint8_t;
-
-    (* *
-      * Internal data to analyze DTS and detect faulty mpeg streams
-    *)
-    last_dts_for_order_check: int64_t;
-    dts_ordered: uint8_t;
-    dts_misordered: uint8_t;
-
-    (* *
-      * Internal data to inject global side data
-    *)
-    inject_global_side_data: int;
-
-    (* *
-      * display aspect ratio (0 if unknown)
-      * - encoding: unused
-      * - decoding: Set by libavformat to calculate sample_aspect_ratio internally
-    *)
-    display_aspect_ratio: AVRational;
-
-    (* *
-      * An opaque field for libavformat internal usage.
-      * Must not be accessed in any way by callers.
-    *)
-    internal: pAVStreamInternal;
+    priv_data: pointer;
+    time_base: AVRational;
+    start_time: int64_t;
+    duration: int64_t;
+    nb_frames: int64_t;
+    disposition: int;
+    discard: AVDiscard;
+    sample_aspect_ratio: AVRational;
+    metadata: pAVDictionary;
+    avg_frame_rate: AVRational;
+    attached_pic: AVPacket;
+    event_flags: int;
+    r_frame_rate: AVRational;
+    pts_wrap_bits: int;
   end;
 
   (* *

@@ -13,7 +13,7 @@ Type
 
   size_t = NativeUInt;
   psize_t = ^size_t;
-  ptrdiff_t = UInt32;
+  ptrdiff_t = NativeInt;
   uint32_t = Cardinal;
   unsigned = uint32_t;
   unsignedint = UInt32;
@@ -68,7 +68,11 @@ Type
   array4_ptrdiff_t = array [0 .. 3] of ptrdiff_t;
   parray4_ptrdiff_t = ^array4_ptrdiff_t;
 
+  {$IFDEF CPU64}
+  time_t = Int64;
+  {$ELSE}
   time_t = LongInt;
+  {$ENDIF}
 
   AnsiCharArray = array [0 .. 0] of pAnsiChar;
   pAnsiCharArray = ^AnsiCharArray;

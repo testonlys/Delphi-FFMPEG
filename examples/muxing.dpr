@@ -18,7 +18,7 @@
   * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
   * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
   * THE SOFTWARE.
-*)
+ *)
 
 (* *
   * @file
@@ -27,7 +27,7 @@
   * Output a media file in any supported libavformat format. The default
   * codecs are used.
   * @example muxing.c
-*)
+ *)
 
 program muxing;
 
@@ -55,7 +55,6 @@ const
   SCALE_FLAGS = SWS_BICUBIC;
 
 type
-  // a wrapper around a single output AVStream
   POutputStream = ^TOutputStream;
 
   TOutputStream = record
@@ -100,7 +99,6 @@ end;
 function add_stream(ost: POutputStream; oc: PAVFormatContext; codec: PPAVCodec; codec_id: AVCodecID): Integer;
 var
   c: PAVCodecContext;
-  i: Integer;
 begin
   (* find the encoder *)
   codec^ := avcodec_find_encoder(codec_id);
@@ -140,7 +138,8 @@ begin
         if Assigned(codec^.supported_samplerates) then
         begin
           c.sample_rate := codec^.supported_samplerates^;
-          i := 0;
+          // select 44100 if supported
+          var i: Integer := 0;
           while codec^.supported_samplerates[i] <> 0 do
           begin
             if codec^.supported_samplerates[i] = 44100 then
@@ -148,20 +147,12 @@ begin
             Inc(i);
           end;
         end;
-        c.channels := av_get_channel_layout_nb_channels(c.channel_layout);
-        c.channel_layout := AV_CH_LAYOUT_STEREO;
-        if Assigned(codec^.channel_layouts) then
-        begin
-          c.channel_layout := codec^.channel_layouts^;
-          i := 0;
-          while codec^.channel_layouts[i] <> 0 do
-          begin
-            if codec^.channel_layouts[i] = AV_CH_LAYOUT_STEREO then
-              c.channel_layout := AV_CH_LAYOUT_STEREO;
-            Inc(i);
-          end;
-        end;
-        c.channels := av_get_channel_layout_nb_channels(c.channel_layout);
+
+        if Assigned(codec^.ch_layouts) then
+          av_channel_layout_copy(c.ch_layout, codec^.ch_layouts)
+        else
+          av_channel_layout_default(c.ch_layout, 2);
+
         ost.st.time_base.num := 1;
         ost.st.time_base.den := c.sample_rate;
       end;
@@ -173,10 +164,6 @@ begin
         (* Resolution must be a multiple of two. *)
         c.width := 352;
         c.height := 288;
-        (* timebase: This is the fundamental unit of time (in seconds) in terms
-          * of which frame timestamps are represented. For fixed-fps content,
-          * timebase should be 1/framerate and timestamp increments should be
-          * identical to 1. *)
         ost.st.time_base.num := 1;
         ost.st.time_base.den := STREAM_FRAME_RATE;
         c.time_base := ost.st.time_base;
@@ -184,12 +171,8 @@ begin
         c.gop_size := 12; (* emit one intra frame every twelve frames at most *)
         c.pix_fmt := STREAM_PIX_FMT;
         if c.codec_id = AV_CODEC_ID_MPEG2VIDEO then
-          (* just for testing, we also add B-frames *)
           c.max_b_frames := 2;
         if c.codec_id = AV_CODEC_ID_MPEG1VIDEO then
-          (* Needed to avoid using macroblocks in which some coeffs overflow.
-            * This does not happen with normal video, it just happens here as
-            * the motion of the chroma plane does not match the luma plane. *)
           c.mb_decision := 2;
       end;
   end;
@@ -204,7 +187,7 @@ end;
 (* ************************************************************ *)
 (* audio output *)
 
-function alloc_audio_frame(sample_fmt: AVSampleFormat; channel_layout: Int64; sample_rate, nb_samples: Integer): PAVFrame;
+function alloc_audio_frame(sample_fmt: AVSampleFormat; const ch_layout: PAVChannelLayout; sample_rate, nb_samples: Integer): PAVFrame;
 var
   frame: PAVFrame;
   ret: Integer;
@@ -219,7 +202,7 @@ begin
   end;
 
   frame.Format := Ord(sample_fmt);
-  frame.channel_layout := channel_layout;
+  av_channel_layout_copy(frame.ch_layout, ch_layout);
   frame.sample_rate := sample_rate;
   frame.nb_samples := nb_samples;
 
@@ -261,7 +244,6 @@ begin
   (* init signal generator *)
   ost.t := 0;
   ost.tincr := 2 * M_PI * 110.0 / c.sample_rate;
-  (* increment frequency by 110 Hz per second *)
   ost.tincr2 := 2 * M_PI * 110.0 / c.sample_rate / c.sample_rate;
 
   if (c.codec.capabilities and AV_CODEC_CAP_VARIABLE_FRAME_SIZE) <> 0 then
@@ -269,13 +251,13 @@ begin
   else
     nb_samples := c.frame_size;
 
-  ost.frame := alloc_audio_frame(c.sample_fmt, c.channel_layout, c.sample_rate, nb_samples);
+  ost.frame := alloc_audio_frame(c.sample_fmt, @c.ch_layout, c.sample_rate, nb_samples);
   if not Assigned(ost.frame) then
   begin
     Result := -1;
     Exit;
   end;
-  ost.tmp_frame := alloc_audio_frame(AV_SAMPLE_FMT_S16, c.channel_layout, c.sample_rate, nb_samples);
+  ost.tmp_frame := alloc_audio_frame(AV_SAMPLE_FMT_S16, @c.ch_layout, c.sample_rate, nb_samples);
   if not Assigned(ost.tmp_frame) then
   begin
     Result := -1;
@@ -292,21 +274,17 @@ begin
   end;
 
   (* create resampler context *)
-  ost.swr_ctx := swr_alloc();
-  if not Assigned(ost.swr_ctx) then
+  ost.swr_ctx := nil;
+  ret := swr_alloc_set_opts2(ost.swr_ctx,
+                             @c.ch_layout, c.sample_fmt, c.sample_rate,
+                             @c.ch_layout, AV_SAMPLE_FMT_S16, c.sample_rate,
+                             0, nil);
+  if ret < 0 then
   begin
     Writeln(ErrOutput, 'Could not allocate resampler context');
     Result := -1;
     Exit;
   end;
-
-  (* set options *)
-  av_opt_set_int(ost.swr_ctx, 'in_channel_count', c.channels, 0);
-  av_opt_set_int(ost.swr_ctx, 'in_sample_rate', c.sample_rate, 0);
-  av_opt_set_sample_fmt(ost.swr_ctx, 'in_sample_fmt', AV_SAMPLE_FMT_S16, 0);
-  av_opt_set_int(ost.swr_ctx, 'out_channel_count', c.channels, 0);
-  av_opt_set_int(ost.swr_ctx, 'out_sample_rate', c.sample_rate, 0);
-  av_opt_set_sample_fmt(ost.swr_ctx, 'out_sample_fmt', c.sample_fmt, 0);
 
   (* initialize the resampling context *)
   ret := swr_init(ost.swr_ctx);
@@ -342,7 +320,7 @@ begin
   for j := 0 to tmp_frame.nb_samples - 1 do
   begin
     v := Trunc(Sin(ost.t) * 10000);
-    for i := 0 to ost.enc.channels - 1 do
+    for i := 0 to ost.enc.ch_layout.nb_channels - 1 do
     begin
       q^ := v;
       Inc(q);
@@ -358,6 +336,49 @@ begin
   Result := 0;
 end;
 
+function encode_and_write(oc: PAVFormatContext; ost: POutputStream; frame: PAVFrame): Integer;
+var
+  ret: Integer;
+  pkt: PAVPacket;
+begin
+  ret := avcodec_send_frame(ost.enc, frame);
+  if ret < 0 then
+  begin
+    Writeln(ErrOutput, 'Error sending the frame to the encoder');
+    Result := ret;
+    Exit;
+  end;
+
+  pkt := av_packet_alloc();
+  try
+    while ret >= 0 do
+    begin
+      ret := avcodec_receive_packet(ost.enc, pkt);
+      if (ret = AVERROR_EAGAIN) or (ret = AVERROR_EOF) then
+      begin
+        Result := 0;
+        Exit;
+      end
+      else if ret < 0 then
+      begin
+        Writeln(ErrOutput, 'Error during encoding');
+        Result := ret;
+        Exit;
+      end;
+
+      ret := write_frame(oc, @ost.enc.time_base, ost.st, pkt);
+      if ret < 0 then
+      begin
+        Result := ret;
+        Exit;
+      end;
+    end;
+    Result := 0;
+  finally
+    av_packet_free(pkt);
+  end;
+end;
+
 (*
   * encode one audio frame and send it to the muxer
   * return 1 when encoding is finished, 0 otherwise
@@ -365,15 +386,10 @@ end;
 function write_audio_frame(oc: PAVFormatContext; ost: POutputStream): Integer;
 var
   c: PAVCodecContext;
-  pkt: AVPacket;
   frame: PAVFrame;
   ret: Integer;
-  got_packet: Integer;
   dst_nb_samples: Integer;
 begin
-  FillChar(pkt, SizeOf(AVPacket), 0); // data and size must be 0;
-
-  av_init_packet(@pkt);
   c := ost.enc;
 
   if get_audio_frame(ost, frame) < 0 then
@@ -385,14 +401,8 @@ begin
   if Assigned(frame) then
   begin
     (* convert samples from native format to destination codec format, using the resampler *)
-    (* compute destination number of samples *)
     dst_nb_samples := av_rescale_rnd(swr_get_delay(ost.swr_ctx, c.sample_rate) + frame.nb_samples, c.sample_rate, c.sample_rate, AV_ROUND_UP);
-    Assert(dst_nb_samples = frame.nb_samples);
 
-    (* when we pass a frame to the encoder, it may keep a reference to it
-      * internally;
-      * make sure we do not overwrite it here
-    *)
     ret := av_frame_make_writable(ost.frame);
     if ret < 0 then
     begin
@@ -415,27 +425,10 @@ begin
     Inc(ost.samples_count, dst_nb_samples);
   end;
 
-  ret := avcodec_encode_audio2(c, @pkt, frame, got_packet);
-
+  ret := encode_and_write(oc, ost, frame);
   if ret < 0 then
-  begin
-    Writeln(ErrOutput, Format('Error encoding audio frame: %s', [av_err2str(ret)]));
-    Result := -1;
-    Exit;
-  end;
-
-  if got_packet <> 0 then
-  begin
-    ret := write_frame(oc, @c.time_base, ost.st, @pkt);
-    if ret < 0 then
-    begin
-      Writeln(ErrOutput, Format('Error while writing audio frame: %s', [av_err2str(ret)]));
-      Result := -1;
-      Exit;
-    end;
-  end;
-
-  if Assigned(frame) or (got_packet <> 0) then
+    Result := -1
+  else if Assigned(frame) then
     Result := 0
   else
     Result := 1;
@@ -502,9 +495,6 @@ begin
     Exit;
   end;
 
-  (* If the output format is not YUV420P, then a temporary YUV420P
-    * picture is needed too. It is then converted to the required
-    * output format. *)
   ost.tmp_frame := nil;
   if c.pix_fmt <> AV_PIX_FMT_YUV420P then
   begin
@@ -577,8 +567,6 @@ begin
 
   if c.pix_fmt <> AV_PIX_FMT_YUV420P then
   begin
-    (* as we only generate a YUV420P picture, we must convert it
-      * to the codec pixel format if needed *)
     if not Assigned(ost.sws_ctx) then
     begin
       ost.sws_ctx := sws_getContext(c.width, c.height, AV_PIX_FMT_YUV420P, c.width, c.height, c.pix_fmt, SCALE_FLAGS, nil, nil, nil);
@@ -616,46 +604,18 @@ end;
 function write_video_frame(oc: PAVFormatContext; ost: POutputStream): Integer;
 var
   ret: Integer;
-  c: PAVCodecContext;
   frame: PAVFrame;
-  got_packet: Integer;
-  pkt: AVPacket;
 begin
-  got_packet := 0;
-  c := ost.enc;
-
   if get_video_frame(ost, frame) < 0 then
   begin
     Result := -1;
     Exit;
   end;
 
-  FillChar(pkt, SizeOf(AVPacket), 0);
-  av_init_packet(@pkt);
-
-  (* encode the image *)
-  ret := avcodec_encode_video2(c, @pkt, frame, got_packet);
-
+  ret := encode_and_write(oc, ost, frame);
   if ret < 0 then
-  begin
-    Writeln(ErrOutput, Format('Error encoding video frame: %s', [av_err2str(ret)]));
-    Result := -1;
-    Exit;
-  end;
-
-  if got_packet <> 0 then
-    ret := write_frame(oc, @c.time_base, ost.st, @pkt)
-  else
-    ret := 0;
-
-  if ret < 0 then
-  begin
-    Writeln(ErrOutput, Format('Error while writing video frame: %s', [av_err2str(ret)]));
-    Result := -1;
-    Exit;
-  end;
-
-  if Assigned(frame) or (got_packet <> 0) then
+    Result := -1
+  else if Assigned(frame) then
     Result := 0
   else
     Result := 1;
@@ -689,15 +649,13 @@ begin
   Set8087CW($133F); { Disable all fpu exceptions }
   opt := nil;
 
+  // Инициализация структур
   FillChar(video_st, SizeOf(video_st), 0);
   FillChar(audio_st, SizeOf(audio_st), 0);
   have_video := 0;
   have_audio := 0;
   encode_video := 0;
   encode_audio := 0;
-
-  (* Initialize libavcodec, and register all codecs and formats. *)
-  av_register_all();
 
   if ParamCount < 1 then
   begin
@@ -821,23 +779,16 @@ begin
     end;
   end;
 
-  (* Write the trailer, if any. The trailer must be written before you
-    * close the CodecContexts open when you wrote the header; otherwise
-    * av_write_trailer() may try to use memory that was freed on
-    * av_codec_close(). *)
   av_write_trailer(oc);
 
-  (* Close each codec. *)
   if have_video <> 0 then
     close_stream(oc, @video_st);
   if have_audio <> 0 then
     close_stream(oc, @audio_st);
 
   if (fmt.flags and AVFMT_NOFILE) = 0 then
-    (* Close the output file. *)
     avio_closep(oc.pb);
 
-  (* free the stream *)
   avformat_free_context(oc);
 
   Result := 0;
@@ -850,5 +801,4 @@ begin
     on E: Exception do
       Writeln(ErrOutput, E.ClassName, ': ', E.Message);
   end;
-
 end.

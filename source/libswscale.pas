@@ -1,4 +1,4 @@
-﻿unit libswscale;
+unit libswscale;
 
 {$IFDEF FPC}
 {$MODE Delphi}
@@ -366,6 +366,9 @@ procedure sws_convertPalette8ToPacked24(const src: puint8_t; var dst: uint8_t; n
 *)
 // const AVClass *sws_get_class(void);
 function sws_get_class(): pAVClass; cdecl; external swscale_dll;
+
+// int sws_scale_frame(struct SwsContext *c, struct AVFrame *dst, const struct AVFrame *src);
+function sws_scale_frame(c: pSwsContext; dst: pAVFrame; const src: pAVFrame): int; cdecl; external swscale_dll;
 
 implementation
 

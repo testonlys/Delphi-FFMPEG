@@ -88,7 +88,49 @@ type
 
 function PPtrIdx(P: PPAVStream; I: integer): PAVStream;
 
+function CodecStringFromParameters(par: PAVCodecParameters): string;
+procedure DescribeChannelLayout(mask: uint64_t; buf: PAnsiChar; buf_size: integer);
+
 implementation
+
+function CodecStringFromParameters(par: PAVCodecParameters): string;
+var
+  ctx: PAVCodecContext;
+  buf: array [0 .. 255] of AnsiChar;
+begin
+  Result := '';
+  if not Assigned(par) then
+    Exit;
+  ctx := avcodec_alloc_context3(nil);
+  if not Assigned(ctx) then
+    Exit;
+  try
+    if avcodec_parameters_to_context(ctx, par) < 0 then
+      Exit;
+    avcodec_string(@buf[0], Length(buf), ctx, 0);
+    Result := string(AnsiString(buf));
+  finally
+    avcodec_free_context(ctx);
+  end;
+end;
+
+procedure DescribeChannelLayout(mask: uint64_t; buf: PAnsiChar; buf_size: integer);
+var
+  ch_layout: AVChannelLayout;
+begin
+  buf[0] := #0;
+  if mask = 0 then
+    Exit;
+  FillChar(ch_layout, SizeOf(ch_layout), 0);
+  if av_channel_layout_from_mask(ch_layout, mask) >= 0 then
+  begin
+  try
+    av_channel_layout_describe(@ch_layout, buf, buf_size);
+  finally
+    av_channel_layout_uninit(ch_layout);
+  end;
+  end;
+end;
 
 function PPtrIdx(P: PPAVStream; I: integer): PAVStream;
 begin
@@ -155,21 +197,20 @@ begin
     if (fmt_ctx^.iformat^.flags and AVFMT_SHOW_IDS) > 0 then
       LJSONObject.AddPair(TJSONPair.Create('stream_id', TJSONNumber.Create(st^.id)));
 
-    if assigned(st^.codec) then
+    if assigned(st^.codecpar) then
     begin
 
       //
       LJSONObjectEx1 := nil;
       LJSONObjectEx1 := TJSONObject.Create;
       try
-        avcodec_string(@buf[0], length(buf), st^.codec, 0);
-        LJSONObjectEx1.AddPair(TJSONPair.Create('string', TJSONString.Create(string(ansistring(PAnsiChar(@buf[0]))))));
-        LJSONObjectEx1.AddPair(TJSONPair.Create('name', TJSONString.Create(string(ansistring(avcodec_get_name(st^.codec.codec_id))))));
+        LJSONObjectEx1.AddPair(TJSONPair.Create('string', TJSONString.Create(CodecStringFromParameters(st^.codecpar))));
+        LJSONObjectEx1.AddPair(TJSONPair.Create('name', TJSONString.Create(string(ansistring(avcodec_get_name(st^.codecpar^.codec_id))))));
         LJSONObjectEx2 := nil;
         LJSONObjectEx2 := TJSONObject.Create;
         try
-          LJSONObjectEx2.AddPair(TJSONPair.Create('value', TJSONNumber.Create(st^.codec.codec_tag)));
-          av_get_codec_tag_string(@buf[0], length(buf), st^.codec.codec_tag);
+          LJSONObjectEx2.AddPair(TJSONPair.Create('value', TJSONNumber.Create(st^.codecpar^.codec_tag.tag)));
+          av_fourcc_make_string(@buf[0], st^.codecpar^.codec_tag.tag);
           LJSONObjectEx2.AddPair(TJSONPair.Create('string', TJSONString.Create(string(ansistring(PAnsiChar(@buf[0]))))));
         finally
           LJSONObjectEx1.AddPair('tag', LJSONObjectEx2);
@@ -189,7 +230,7 @@ begin
         LJSONObject.AddPair('time_base', LJSONObjectEx1);
       end;
 
-      case st^.codec^.codec_type of
+      case st^.codecpar^.codec_type of
         AVMEDIA_TYPE_VIDEO:
           begin
             //
@@ -199,39 +240,33 @@ begin
             LJSONObjectEx1 := nil;
             LJSONObjectEx1 := TJSONObject.Create;
             try
-              LJSONObjectEx1.AddPair(TJSONPair.Create('value', TJSONNumber.Create(st^.codec.bit_rate)));
-              LJSONObjectEx1.AddPair(TJSONPair.Create('string', TJSONString.Create(Format('%d kb/s', [st^.codec.bit_rate div 1000]))));
+              LJSONObjectEx1.AddPair(TJSONPair.Create('value', TJSONNumber.Create(st^.codecpar^.bit_rate)));
+              LJSONObjectEx1.AddPair(TJSONPair.Create('string', TJSONString.Create(Format('%d kb/s', [st^.codecpar^.bit_rate div 1000]))));
             finally
               LJSONObject.AddPair('bitrate', LJSONObjectEx1);
             end;
 
             //
-            LJSONObject.AddPair(TJSONPair.Create('pix_fmt', TJSONString.Create(string(ansistring(av_get_pix_fmt_name(st^.codec.pix_fmt))))));
+            LJSONObject.AddPair(TJSONPair.Create('pix_fmt', TJSONString.Create(string(ansistring(av_get_pix_fmt_name(AVPixelFormat(st^.codecpar^.format)))))));
 
-            if st^.codec.color_range <> AVCOL_RANGE_UNSPECIFIED then
-              LJSONObject.AddPair(TJSONPair.Create('color_range', TJSONString.Create(string(ansistring(av_color_range_name(st^.codec.color_range))))));
+            if st^.codecpar^.color_range <> AVCOL_RANGE_UNSPECIFIED then
+              LJSONObject.AddPair(TJSONPair.Create('color_range', TJSONString.Create(string(ansistring(av_color_range_name(st^.codecpar^.color_range))))));
 
-            if st^.codec.chroma_sample_location <> AVCHROMA_LOC_UNSPECIFIED then
+            if st^.codecpar^.chroma_location <> AVCHROMA_LOC_UNSPECIFIED then
               LJSONObject.AddPair(TJSONPair.Create('chroma_sample_location',
-                TJSONString.Create(string(ansistring(av_chroma_location_name(st^.codec.chroma_sample_location))))));
+                TJSONString.Create(string(ansistring(av_chroma_location_name(st^.codecpar^.chroma_location))))));
 
-            if st^.codec.width > 0 then
+            if st^.codecpar^.width > 0 then
             begin
-              LJSONObject.AddPair(TJSONPair.Create('width', TJSONNumber.Create(st^.codec.width)));
-              LJSONObject.AddPair(TJSONPair.Create('height', TJSONNumber.Create(st^.codec.height)));
-
-              if ((st^.codec.width <> st^.codec.coded_width) or (st^.codec.height <> st^.codec.coded_height)) then
-              begin
-                LJSONObject.AddPair(TJSONPair.Create('coded_width', TJSONNumber.Create(st^.codec.coded_width)));
-                LJSONObject.AddPair(TJSONPair.Create('coded_height', TJSONNumber.Create(st^.codec.coded_height)));
-              end;
+              LJSONObject.AddPair(TJSONPair.Create('width', TJSONNumber.Create(st^.codecpar^.width)));
+              LJSONObject.AddPair(TJSONPair.Create('height', TJSONNumber.Create(st^.codecpar^.height)));
             end;
 
             // display_aspect_ratio, sample_aspect_ratio
-            if st^.codec^.sample_aspect_ratio.num > 0 then
+            if st^.codecpar^.sample_aspect_ratio.num > 0 then
             begin
-              av_reduce(display_aspect_ratio.num, display_aspect_ratio.den, st^.codec^.width * st^.codec.sample_aspect_ratio.num,
-                st^.codec^.height * st^.codec.sample_aspect_ratio.den, 1024 * 1024);
+              av_reduce(display_aspect_ratio.num, display_aspect_ratio.den, st^.codecpar^.width * st^.codecpar^.sample_aspect_ratio.num,
+                st^.codecpar^.height * st^.codecpar^.sample_aspect_ratio.den, 1024 * 1024);
 
               LJSONObjectEx1 := nil;
               LJSONObjectEx1 := TJSONObject.Create;
@@ -246,10 +281,10 @@ begin
               LJSONObjectEx1 := nil;
               LJSONObjectEx1 := TJSONObject.Create;
               try
-                LJSONObjectEx1.AddPair(TJSONPair.Create('string', TJSONString.Create(Format('%d:%d', [st^.codec^.sample_aspect_ratio.num,
-                  st^.codec^.sample_aspect_ratio.den]))));
-                LJSONObjectEx1.AddPair(TJSONPair.Create('num', TJSONNumber.Create(st^.codec^.sample_aspect_ratio.num)));
-                LJSONObjectEx1.AddPair(TJSONPair.Create('den', TJSONNumber.Create(st^.codec^.sample_aspect_ratio.den)));
+                LJSONObjectEx1.AddPair(TJSONPair.Create('string', TJSONString.Create(Format('%d:%d', [st^.codecpar^.sample_aspect_ratio.num,
+                  st^.codecpar^.sample_aspect_ratio.den]))));
+                LJSONObjectEx1.AddPair(TJSONPair.Create('num', TJSONNumber.Create(st^.codecpar^.sample_aspect_ratio.num)));
+                LJSONObjectEx1.AddPair(TJSONPair.Create('den', TJSONNumber.Create(st^.codecpar^.sample_aspect_ratio.den)));
               finally
                 LJSONObject.AddPair('sample_aspect_ratio', LJSONObjectEx1);
               end;
@@ -321,27 +356,6 @@ begin
               end;
             end;
 
-            tbc := st^.codec^.time_base.den and st^.codec^.time_base.num;
-            if (tbc > 0) then
-            begin
-              LJSONObjectEx1 := nil;
-              LJSONObjectEx1 := TJSONObject.Create;
-              try
-                ration := 1 / av_q2d(st^.codec^.time_base);
-                LJSONObjectEx1.AddPair(TJSONPair.Create('value', TJSONNumber.Create(ration)));
-                v := round(ration * 100);
-                if v > 0 then
-                  LJSONObjectEx1.AddPair(TJSONPair.Create('string', TJSONString.Create(Format('%1.4f', [ration]))))
-                else if (v mod 100) > 0 then
-                  LJSONObjectEx1.AddPair(TJSONPair.Create('string', TJSONString.Create(Format('%3.2f', [ration]))))
-                else if (v mod (100 * 1000)) > 0 then
-                  LJSONObjectEx1.AddPair(TJSONPair.Create('string', TJSONString.Create(Format('%1.0f', [ration]))))
-                else
-                  LJSONObjectEx1.AddPair(TJSONPair.Create('string', TJSONString.Create(Format('%1.0fk', [ration / 1000]))));
-              finally
-                LJSONObject.AddPair('tbc', LJSONObjectEx1);
-              end;
-            end;
           end;
 
         AVMEDIA_TYPE_AUDIO:
@@ -350,11 +364,11 @@ begin
             LJSONObject.AddPair(TJSONPair.Create('type', TJSONString.Create('audio')));
 
             //
-            bits_per_sample := av_get_bits_per_sample(st^.codec^.codec_id);
+            bits_per_sample := av_get_bits_per_sample(st^.codecpar^.codec_id);
             if bits_per_sample > 0 then
-              bit_rate := st^.codec^.sample_rate * st^.codec^.channels * bits_per_sample
+              bit_rate := st^.codecpar^.sample_rate * st^.codecpar^.channels * bits_per_sample
             else
-              bit_rate := st^.codec^.bit_rate;
+              bit_rate := st^.codecpar^.bit_rate;
             LJSONObjectEx1 := nil;
             LJSONObjectEx1 := TJSONObject.Create;
             try
@@ -368,22 +382,22 @@ begin
             LJSONObjectEx1 := nil;
             LJSONObjectEx1 := TJSONObject.Create;
             try
-              LJSONObjectEx1.AddPair(TJSONPair.Create('value', TJSONNumber.Create(st^.codec^.channels)));
-              LJSONObjectEx1.AddPair(TJSONPair.Create('layout', TJSONNumber.Create(st^.codec^.channel_layout)));
-              av_get_channel_layout_string(@buf[0], length(buf), st^.codec^.channels, st^.codec^.channel_layout);
+              LJSONObjectEx1.AddPair(TJSONPair.Create('value', TJSONNumber.Create(st^.codecpar^.channels)));
+              LJSONObjectEx1.AddPair(TJSONPair.Create('layout', TJSONNumber.Create(st^.codecpar^.channel_layout)));
+              DescribeChannelLayout(st^.codecpar^.channel_layout, @buf[0], Length(buf));
               LJSONObjectEx1.AddPair(TJSONPair.Create('layout_name', TJSONString.Create(string(ansistring(PAnsiChar(@buf[0]))))));
             finally
               LJSONObject.AddPair('channels', LJSONObjectEx1);
             end;
             //
-            LJSONObject.AddPair(TJSONPair.Create('sample_rate', TJSONNumber.Create(st^.codec.sample_rate)));
+            LJSONObject.AddPair(TJSONPair.Create('sample_rate', TJSONNumber.Create(st^.codecpar^.sample_rate)));
 
             //
-            LJSONObject.AddPair(TJSONPair.Create('sample_fmt', TJSONString.Create(string(ansistring(av_get_sample_fmt_name(st^.codec.sample_fmt))))));
+            LJSONObject.AddPair(TJSONPair.Create('sample_fmt', TJSONString.Create(string(ansistring(av_get_sample_fmt_name(AVSampleFormat(st^.codecpar^.format)))))));
 
             //
-            if ((st^.codec.bits_per_raw_sample > 0) and (st^.codec.bits_per_raw_sample <> av_get_bytes_per_sample(st^.codec^.sample_fmt) * 8)) then
-              LJSONObject.AddPair(TJSONPair.Create('bits_per_sample', TJSONNumber.Create(st^.codec^.bits_per_raw_sample)))
+            if ((st^.codecpar^.bits_per_raw_sample > 0) and (st^.codecpar^.bits_per_raw_sample <> av_get_bytes_per_sample(AVSampleFormat(st^.codecpar^.format)) * 8)) then
+              LJSONObject.AddPair(TJSONPair.Create('bits_per_sample', TJSONNumber.Create(st^.codecpar^.bits_per_raw_sample)))
             else if bits_per_sample > 0 then
               LJSONObject.AddPair(TJSONPair.Create('bits_per_sample', TJSONNumber.Create(bits_per_sample)))
 
@@ -550,9 +564,6 @@ constructor TMediaInfo.Create();
 begin
   inherited Create;
   FAsync := True;
-
-  av_register_all();
-  // av_log_set_level(AV_LOG_DEBUG);
 
   FFormatContext := nil;
   FFormatContext := avformat_alloc_context();

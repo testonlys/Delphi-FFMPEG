@@ -136,7 +136,7 @@ end;
 
 function main(): Integer;
 var
-  src_ch_layout, dst_ch_layout: Int64;
+  src_ch_layout, dst_ch_layout: AVChannelLayout;
   src_rate, dst_rate: Integer;
   src_data, dst_data: ppuint8_t;
   src_nb_channels, dst_nb_channels: Integer;
@@ -153,8 +153,8 @@ var
 label
   the_end;
 begin
-  src_ch_layout := AV_CH_LAYOUT_STEREO;
-  dst_ch_layout := AV_CH_LAYOUT_SURROUND;
+  av_channel_layout_default(src_ch_layout, 2);
+  av_channel_layout_default(dst_ch_layout, 3);
   src_rate := 48000;
   dst_rate := 44100;
   src_data := nil;
@@ -182,22 +182,14 @@ begin
   end;
 
   (* create resampler context *)
-  swr_ctx := swr_alloc();
-  if not Assigned(swr_ctx) then
+  swr_ctx := nil;
+  ret := swr_alloc_set_opts2(swr_ctx, @dst_ch_layout, dst_sample_fmt, dst_rate,
+                             @src_ch_layout, src_sample_fmt, src_rate, 0, nil);
+  if ret < 0 then
   begin
-    Writeln(ErrOutput, 'Could not allocate resampler context');
-    ret := AVERROR_ENOMEM;
+    Writeln(ErrOutput, 'Could not allocate/initialize resampler context');
     goto the_end;
   end;
-
-  (* set options *)
-  av_opt_set_int(swr_ctx, 'in_channel_layout', src_ch_layout, 0);
-  av_opt_set_int(swr_ctx, 'in_sample_rate', src_rate, 0);
-  av_opt_set_sample_fmt(swr_ctx, 'in_sample_fmt', src_sample_fmt, 0);
-
-  av_opt_set_int(swr_ctx, 'out_channel_layout', dst_ch_layout, 0);
-  av_opt_set_int(swr_ctx, 'out_sample_rate', dst_rate, 0);
-  av_opt_set_sample_fmt(swr_ctx, 'out_sample_fmt', dst_sample_fmt, 0);
 
   (* initialize the resampling context *)
   ret := swr_init(swr_ctx);
@@ -209,7 +201,7 @@ begin
 
   (* allocate source and destination samples buffers *)
 
-  src_nb_channels := av_get_channel_layout_nb_channels(src_ch_layout);
+  src_nb_channels := src_ch_layout.nb_channels;
   ret := av_samples_alloc_array_and_samples(src_data, src_linesize, src_nb_channels, src_nb_samples, src_sample_fmt, 0);
   if ret < 0 then
   begin
@@ -224,7 +216,7 @@ begin
   max_dst_nb_samples := dst_nb_samples;
 
   (* buffer is going to be directly written to a rawaudio file, no alignment *)
-  dst_nb_channels := av_get_channel_layout_nb_channels(dst_ch_layout);
+  dst_nb_channels := dst_ch_layout.nb_channels;
   ret := av_samples_alloc_array_and_samples(dst_data, dst_linesize, dst_nb_channels, dst_nb_samples, dst_sample_fmt, 0);
   if ret < 0 then
   begin
@@ -268,8 +260,8 @@ begin
   ret := get_format_from_sample_fmt(@fmt, dst_sample_fmt);
   if ret < 0 then
     goto the_end;
-  Writeln(ErrOutput, Format('Resampling succeeded. Play the output file with the command:' + sLineBreak + 'ffplay -f %s -channel_layout %d -channels %d -ar %d %s',
-    [fmt, dst_ch_layout, dst_nb_channels, dst_rate, dst_filename]));
+  Writeln(ErrOutput, Format('Resampling succeeded. Play the output file with the command:' + sLineBreak + 'ffplay -f %s -channels %d -ar %d %s',
+    [fmt, dst_nb_channels, dst_rate, dst_filename]));
 
 the_end:
   FileClose(dst_file);

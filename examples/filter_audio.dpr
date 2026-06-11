@@ -26,24 +26,6 @@
  * This example will generate a sine wave audio,
  * pass it through a simple filter chain, and then compute the MD5 checksum of
  * the output data.
- *
- * The filter chain it uses is:
- * (input) -> abuffer -> volume -> aformat -> abuffersink -> (output)
- *
- * abuffer: This provides the endpoint where you can feed the decoded samples.
- * volume: In this example we hardcode it to 0.90.
- * aformat: This converts the samples to the samplefreq, channel layout,
- *          and sample format required by the audio device.
- * abuffersink: This provides the endpoint where you can read the samples after
- *              they have passed through the filter chain.
- *)
-
-(*
- * FFVCL - Delphi FFmpeg VCL Components
- * http://www.DelphiFFmpeg.com
- *
- * Original file: doc/examples/filter_audio.c
- * Ported by CodeCoolie@CNSW 2014/08/27 -> $Date:: 2015-11-24 #$
  *)
 
 program filter_audio;
@@ -90,11 +72,8 @@ var
 
   options_dict: PAVDictionary;
   options_str: array[0..1024-1] of AnsiChar;
-  ch_layout: array[0..64-1] of AnsiChar;
 
   err: Integer;
-
-  I64: Int64;
 begin
   options_dict := nil;
 
@@ -126,8 +105,7 @@ begin
   end;
 
   (* Set the filter options through the AVOptions API. *)
-  av_get_channel_layout_string(@ch_layout[0], SizeOf(ch_layout), 0, INPUT_CHANNEL_LAYOUT);
-  av_opt_set    (abuffer_ctx, 'channel_layout', @ch_layout[0],                        AV_OPT_SEARCH_CHILDREN);
+  av_opt_set    (abuffer_ctx, 'ch_layout',      '5.0',                                AV_OPT_SEARCH_CHILDREN);
   av_opt_set    (abuffer_ctx, 'sample_fmt',     av_get_sample_fmt_name(INPUT_FORMAT), AV_OPT_SEARCH_CHILDREN);
   av_opt_set_q  (abuffer_ctx, 'time_base',      av_make_q(1, INPUT_SAMPLERATE),       AV_OPT_SEARCH_CHILDREN);
   av_opt_set_int(abuffer_ctx, 'sample_rate',    INPUT_SAMPLERATE,                     AV_OPT_SEARCH_CHILDREN);
@@ -159,8 +137,6 @@ begin
     Exit;
   end;
 
-  (* A different way of passing the options is as key/value pairs in a
-   * dictionary. *)
   av_dict_set(options_dict, 'volume', VOLUME_VAL, 0);
   err := avfilter_init_dict(volume_ctx, options_dict);
   av_dict_free(options_dict);
@@ -189,13 +165,10 @@ begin
     Exit;
   end;
 
-  (* A third way of passing the options is in a string of the form
-   * key1=value1:key2=value2.... *)
-  I64 := AV_CH_LAYOUT_STEREO;
   snprintf(@options_str[0], SizeOf(options_str),
-           'sample_fmts=%s:sample_rates=%d:channel_layouts=0x%I64x',
+           'sample_fmts=%s:sample_rates=%d:ch_layouts=%s',
            av_get_sample_fmt_name(AV_SAMPLE_FMT_S16), 44100,
-           I64);
+           'stereo');
   err := avfilter_init_str(aformat_ctx, options_str);
   if err < 0 then
   begin
@@ -261,8 +234,6 @@ begin
   Result := 0;
 end;
 
-(* Do something useful with the filtered data: this simple
- * example just prints the MD5 checksum of each plane to stdout. *)
 function process_output(md5: PAVMD5; frame: PAVFrame): Integer;
 var
   planar: Integer;
@@ -275,7 +246,7 @@ var
   s: string;
 begin
   planar     := av_sample_fmt_is_planar(AVSampleFormat(frame.format));
-  channels   := av_get_channel_layout_nb_channels(frame.channel_layout);
+  channels   := frame.ch_layout.nb_channels;
   if planar <> 0 then
     planes   := channels
   else
@@ -303,8 +274,6 @@ end;
 const
   FRAME_SIZE = 1024;
 
-(* Construct a frame of audio data to be filtered;
- * this simple example just synthesizes a sine wave. *)
 function get_input(frame: PAVFrame; frame_num: Integer): Integer;
 var
   err, i, j: Integer;
@@ -313,7 +282,7 @@ begin
   (* Set up the frame properties and allocate the buffer for the data. *)
   frame.sample_rate    := INPUT_SAMPLERATE;
   frame.format         := Ord(INPUT_FORMAT);
-  frame.channel_layout := INPUT_CHANNEL_LAYOUT;
+  av_channel_layout_from_mask(frame.ch_layout, INPUT_CHANNEL_LAYOUT);
   frame.nb_samples     := FRAME_SIZE;
   frame.pts            := frame_num * FRAME_SIZE;
 
@@ -325,7 +294,7 @@ begin
   end;
 
   (* Fill the data for each channel. *)
-  for i := 0 to 4 do
+  for i := 0 to 5 - 1 do
   begin
     data := PSingle(frame.extended_data[i]);
 
@@ -363,8 +332,6 @@ begin
     Result := 1;
     Exit;
   end;
-
-  avfilter_register_all();
 
   (* Allocate the frame we will be using to store the data. *)
   frame := av_frame_alloc();

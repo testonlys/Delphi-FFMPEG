@@ -90,38 +90,6 @@ begin
   Result := best_samplerate;
 end;
 
-(* select layout with the highest channel count *)
-function select_channel_layout(const codec: PAVCodec): Integer;
-var
-  p: puint64_t;
-  best_ch_layout: Int64;
-  best_nb_channels: Integer;
-  nb_channels: Integer;
-begin
-  best_ch_layout := 0;
-  best_nb_channels := 0;
-
-  if not Assigned(codec.channel_layouts) then
-  begin
-    Result := AV_CH_LAYOUT_STEREO;
-    Exit;
-  end;
-
-  p := codec.channel_layouts;
-  while p^ <> 0 do
-  begin
-    nb_channels := av_get_channel_layout_nb_channels(p^);
-
-    if nb_channels > best_nb_channels then
-    begin
-      best_ch_layout   := p^;
-      best_nb_channels := nb_channels;
-    end;
-    Inc(p);
-  end;
-  Result := best_ch_layout;
-end;
-
 function encode(ctx: PAVCodecContext; frame: PAVFrame; pkt: PAVPacket; output: THandle): Boolean;
 var
   ret: Integer;
@@ -167,7 +135,7 @@ var
   pkt: PAVPacket;
   i, j, k, ret: Integer;
   f: THandle;
-  samples: Puint8_t;
+  samples: Puint16_t;
   t, tincr: Single;
 begin
   if ParamCount < 1 then
@@ -177,9 +145,6 @@ begin
     Exit;
   end;
   filename := ParamStr(1);
-
-  (* register all the codecs *)
-  avcodec_register_all();
 
   (* find the MP2 encoder *)
   codec := avcodec_find_encoder(AV_CODEC_ID_MP2);
@@ -213,8 +178,11 @@ begin
 
   (* select other audio parameters supported by the encoder *)
   c.sample_rate    := select_sample_rate(codec);
-  c.channel_layout := select_channel_layout(codec);
-  c.channels       := av_get_channel_layout_nb_channels(c.channel_layout);
+  
+  if Assigned(codec.ch_layouts) then
+    av_channel_layout_copy(c.ch_layout, codec.ch_layouts)
+  else
+    av_channel_layout_default(c.ch_layout, 2);
 
   (* open it *)
   if avcodec_open2(c, codec, nil) < 0 then
@@ -252,7 +220,7 @@ begin
 
   frame.nb_samples     := c.frame_size;
   frame.format         := Ord(c.sample_fmt);
-  frame.channel_layout := c.channel_layout;
+  av_channel_layout_copy(frame.ch_layout, @c.ch_layout);
 
   (* allocate the data buffers *)
   ret := av_frame_get_buffer(frame, 0);
@@ -277,13 +245,13 @@ begin
       Result := 1;
       Exit;
     end;
-    samples := puint8_t(frame.data[0]);
+    samples := Puint16_t(frame.data[0]);
 
     for j := 0 to c.frame_size - 1 do
     begin
       samples[2*j] := Trunc((sin(t) * 10000));
 
-      for k := 1 to c.channels - 1 do
+      for k := 1 to c.ch_layout.nb_channels - 1 do
         samples[2*j + k] := samples[2*j];
       t := t + tincr;
     end;

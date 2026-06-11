@@ -55,7 +55,6 @@ begin
     Exit;
   end;
 
-  av_register_all();
   ret := avformat_open_input(fmt_ctx, PAnsiChar(AnsiString(ParamStr(1))), nil, nil);
   if ret < 0 then
   begin

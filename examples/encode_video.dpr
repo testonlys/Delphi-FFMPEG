@@ -106,10 +106,8 @@ begin
   filename := ParamStr(1);
   codec_name := ParamStr(2);
 
-  avcodec_register_all();
-
   (* find the mpeg1video encoder *)
-  codec := avcodec_find_encoder_by_name(PAnsiChar(codec_name));
+  codec := avcodec_find_encoder_by_name(PAnsiChar(AnsiString(codec_name)));
   if not Assigned(codec) then
   begin
     Writeln(ErrOutput, Format('Codec "%s" not found', [codec_name]));

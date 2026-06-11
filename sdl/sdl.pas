@@ -311,7 +311,11 @@ uses
 {$ENDIF}
 
 {$IFDEF HAS_TYPES}
+  {$IF CompilerVersion >= 24.0}
+  System.Types,
+  {$ELSE}
   Types{$IFNDEF NDS},{$ELSE};{$ENDIF}
+  {$IFEND}
 {$ENDIF}
 
 {$IFDEF WINDOWS}
@@ -2286,7 +2290,11 @@ PSDL_semaphore = ^TSDL_semaphore;
 
   PPoint = ^TPoint;
   {$IFDEF HAS_TYPES}
+  {$IF CompilerVersion >= 24.0}
+  TPoint = System.Types.TPoint;
+  {$ELSE}
   TPoint = Types.TPoint;
+  {$IFEND}
   {$ELSE}
     {$IFDEF WINDOWS}
       {$IFDEF __GPC__}
@@ -2301,7 +2309,11 @@ PSDL_semaphore = ^TSDL_semaphore;
 
   PRect = ^TRect;
   {$IFDEF HAS_TYPES}
+  {$IF CompilerVersion >= 24.0}
+  TRect = System.Types.TRect;
+  {$ELSE}
   TRect = Types.TRect;
+  {$IFEND}
   {$ELSE}
     {$IFDEF WINDOWS}
       {$IFDEF __GPC__}

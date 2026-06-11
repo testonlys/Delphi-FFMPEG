@@ -70,7 +70,7 @@ var
   video_stream_idx: Integer = -1;
   audio_stream_idx: Integer = -1;
   frame: PAVFrame = nil;
-  pkt: AVPacket;
+  pkt: PAVPacket = nil;
   video_frame_count: Integer = 0;
   audio_frame_count: Integer = 0;
 
@@ -81,104 +81,61 @@ var
 var
   refcount: Integer = 0;
 
-function decode_packet(var got_frame: Integer; cached: Integer): Integer;
+function decode_packet(dec_ctx: PAVCodecContext; const packet: PAVPacket): Integer;
 var
   ret: Integer;
-  decoded: Integer;
-  cached_str: string;
   unpadded_linesize: Cardinal;
 begin
-  decoded := pkt.size;
-
-  got_frame := 0;
-
-  if cached <> 0 then
-    cached_str := '(cached)'
-  else
-    cached_str := '';
-
-  if pkt.stream_index = video_stream_idx then
+  ret := avcodec_send_packet(dec_ctx, packet);
+  if ret < 0 then
   begin
-    (* decode video frame *)
-    ret := avcodec_decode_video2(video_dec_ctx, frame, got_frame, @pkt);
-    if ret < 0 then
+    Writeln(ErrOutput, Format('Error submitting a packet for decoding (%s)', [string(av_err2str(ret))]));
+    Result := ret;
+    Exit;
+  end;
+
+  while ret >= 0 do
+  begin
+    ret := avcodec_receive_frame(dec_ctx, frame);
+    if (ret = AVERROR_EAGAIN) or (ret = AVERROR_EOF) then
     begin
-      Writeln(ErrOutput, Format('Error decoding video frame (%s)', [string(av_err2str(ret))]));
+      Result := 0;
+      Exit;
+    end
+    else if ret < 0 then
+    begin
+      Writeln(ErrOutput, Format('Error during decoding (%s)', [string(av_err2str(ret))]));
       Result := ret;
       Exit;
     end;
 
-    if got_frame <> 0 then
+    if dec_ctx.codec_type = AVMEDIA_TYPE_VIDEO then
     begin
-
       if (frame.width <> width) or (frame.height <> height) or (frame.Format <> Integer(pix_fmt)) then
       begin
-
-        (* To handle this change, one could call av_image_alloc again and
-          * decode the following frames into another rawvideo file. *)
-        Writeln(Format('Error: Width, height and pixel format have to be ' + 'constant in a rawvideo file, but the width, height or ' +
-          'pixel format of the input video changed:' + sLineBreak + 'old: width = %d, height = %d, format = %s' + sLineBreak +
-          'new: width = %d, height = %d, format = %s', [width, height, string(av_get_pix_fmt_name(pix_fmt)), frame.width, frame.height,
-          string(av_get_pix_fmt_name(AVPixelFormat(frame.Format)))]));
+        Writeln('Error: Width, height or pixel format changed');
         Result := -1;
         Exit;
       end;
 
-      Writeln(Format('video_frame%s n:%d coded_n:%d', [cached_str, video_frame_count, frame.coded_picture_number]));
+      Writeln(Format('video_frame n:%d', [video_frame_count]));
       Inc(video_frame_count);
 
-      (* copy decoded frame to destination buffer:
-        * this is required since rawvideo expects non aligned data *)
       av_image_copy(@video_dst_data[0], @video_dst_linesize[0], @frame.data[0], @frame.linesize[0], pix_fmt, width, height);
-
-      (* write to rawvideo file *)
       FileWrite(video_dst_file, video_dst_data[0]^, video_dst_bufsize);
-    end;
-  end
-  else if pkt.stream_index = audio_stream_idx then
-  begin
-    (* decode audio frame *)
-    ret := avcodec_decode_audio4(audio_dec_ctx, frame, got_frame, @pkt);
-    if ret < 0 then
-    begin
-      Writeln(ErrOutput, Format('Error decoding audio frame (%s)', [string(av_err2str(ret))]));
-      Result := ret;
-      Exit;
-    end;
-    (* Some audio decoders decode only part of the packet, and have to be
-      * called again with the remainder of the packet data.
-      * Sample: fate-suite/lossless-audio/luckynight-partial.shn
-      * Also, some decoders might over-read the packet. *)
-    if ret < pkt.size then
-      decoded := ret
-    else
-      decoded := pkt.size;
-
-    if got_frame <> 0 then
+    end
+    else if dec_ctx.codec_type = AVMEDIA_TYPE_AUDIO then
     begin
       unpadded_linesize := frame.nb_samples * av_get_bytes_per_sample(AVSampleFormat(frame.Format));
-      Writeln(Format('audio_frame%s n:%d nb_samples:%d pts:%s', [cached_str, audio_frame_count, frame.nb_samples,
-        string(av_ts2timestr(frame.pts, @audio_dec_ctx.time_base))]));
+      Writeln(Format('audio_frame n:%d nb_samples:%d pts:%s', [audio_frame_count, frame.nb_samples,
+        string(av_ts2timestr(frame.pts, @dec_ctx.time_base))]));
       Inc(audio_frame_count);
-
-      (* Write the raw audio data samples of the first plane. This works
-        * fine for packed formats (e.g. AV_SAMPLE_FMT_S16). However,
-        * most audio decoders output planar audio, which uses a separate
-        * plane of audio samples for each channel (e.g. AV_SAMPLE_FMT_S16P).
-        * In other words, this code will write only the first audio channel
-        * in these cases.
-        * You should use libswresample or libavfilter to convert the frame
-        * to packed data. *)
       FileWrite(audio_dst_file, frame.extended_data^^, unpadded_linesize);
     end;
-  end;
 
-  (* If we use frame reference counting, we own the data and need
-    * to de-reference it when we don't use it anymore *)
-  if (got_frame <> 0) and (refcount <> 0) then
     av_frame_unref(frame);
-
-  Result := decoded;
+  end;
+  Result := 0;
 end;
 
 function open_codec_context(stream_idx: PInteger; dec_ctx: PPAVCodecContext; fmt_ctx: PAVFormatContext; type_: AVMediaType): Integer;
@@ -283,8 +240,7 @@ end;
 
 function main(): Integer;
 var
-  ret, got_frame: Integer;
-  orig_pkt: AVPacket;
+  ret: Integer;
   sfmt: AVSampleFormat;
   n_channels: Integer;
   fmt: PAnsiChar;
@@ -320,9 +276,6 @@ begin
     video_dst_filename := ParamStr(2);
     audio_dst_filename := ParamStr(3);
   end;
-
-  (* register all formats and codecs *)
-  av_register_all();
 
   (* open input file, and allocate format context *)
   if avformat_open_input(fmt_ctx, PAnsiChar(AnsiString(src_filename)), nil, nil) < 0 then
@@ -395,10 +348,13 @@ begin
     goto the_end;
   end;
 
-  (* initialize packet, set data to NULL, let the demuxer fill it *)
-  av_init_packet(@pkt);
-  pkt.data := nil;
-  pkt.size := 0;
+  pkt := av_packet_alloc();
+  if not Assigned(pkt) then
+  begin
+    Writeln(ErrOutput, 'Could not allocate packet');
+    ret := AVERROR_ENOMEM;
+    goto the_end;
+  end;
 
   if Assigned(video_stream) then
     Writeln(Format('Demuxing video from file ''%s'' into ''%s''', [src_filename, video_dst_filename]));
@@ -406,25 +362,20 @@ begin
     Writeln(Format('Demuxing audio from file ''%s'' into ''%s''', [src_filename, audio_dst_filename]));
 
   (* read frames from the file *)
-  while av_read_frame(fmt_ctx, @pkt) >= 0 do
+  while av_read_frame(fmt_ctx, pkt) >= 0 do
   begin
-    orig_pkt := pkt;
-    repeat
-      ret := decode_packet(got_frame, 0);
-      if ret < 0 then
-        Break;
-      Inc(pkt.data, ret);
-      Dec(pkt.size, ret);
-    until pkt.size <= 0;
-    av_packet_unref(@orig_pkt);
+    if pkt.stream_index = video_stream_idx then
+      decode_packet(video_dec_ctx, pkt)
+    else if pkt.stream_index = audio_stream_idx then
+      decode_packet(audio_dec_ctx, pkt);
+    av_packet_unref(pkt);
   end;
 
   (* flush cached frames *)
-  pkt.data := nil;
-  pkt.size := 0;
-  repeat
-    decode_packet(got_frame, 1);
-  until got_frame = 0;
+  if Assigned(video_dec_ctx) then
+    decode_packet(video_dec_ctx, nil);
+  if Assigned(audio_dec_ctx) then
+    decode_packet(audio_dec_ctx, nil);
 
   Writeln('Demuxing succeeded.');
 
@@ -437,7 +388,7 @@ begin
   if Assigned(audio_stream) then
   begin
     sfmt := audio_dec_ctx.sample_fmt;
-    n_channels := audio_dec_ctx.channels;
+    n_channels := audio_dec_ctx.ch_layout.nb_channels;
 
     if av_sample_fmt_is_planar(sfmt) <> 0 then
     begin
@@ -468,6 +419,7 @@ the_end:
   if audio_dst_file <> INVALID_HANDLE_VALUE then
     FileClose(audio_dst_file);
   av_frame_free(frame);
+  av_packet_free(pkt);
   av_free(video_dst_data[0]);
 
   Result := Ord(ret < 0);

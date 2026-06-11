@@ -1,4 +1,4 @@
-﻿(*
+(*
  * Copyright (c) 2012 Stefano Sabatini
  * Copyright (c) 2014 Clément Bœsch
  *
@@ -181,8 +181,6 @@ begin
     Exit;
   end;
   src_filename := PAnsiChar(AnsiString(ParamStr(1)));
-
-  av_register_all();
 
   if avformat_open_input(fmt_ctx, src_filename, nil, nil) < 0 then
   begin

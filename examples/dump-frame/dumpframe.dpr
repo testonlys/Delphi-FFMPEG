@@ -21,12 +21,6 @@ uses
   libswscale,
   FH.FFMPEG.PROBE in '..\mediainfo\FH.FFMPEG.PROBE.pas';
 
-function PPtrIdx(P: PPAVStream; I: Integer): PAVStream;
-begin
-  Inc(P, I);
-  Result := P^;
-end;
-
 procedure usage();
 begin
   writeln(format('Usage: %s -i [filename] -o [frame number] -save [filename]', [ParamStr(0)]));
@@ -34,46 +28,37 @@ end;
 
 procedure SaveToBitmap(frame_rgba: PAVFrame; width: integer; height: integer; var bitmap: TBitmap);
 var
-  i       : integer;
+  i: integer;
 begin
   bitmap.PixelFormat := pf32bit;
   bitmap.Width := width;
   bitmap.Height := height;
   for i := 0 to bitmap.Height - 1 do
-      CopyMemory ( bitmap.ScanLine [i], pointer (integer (frame_rgba.data [0]) + bitmap.Width * 4 * i), bitmap.Width * 4 );
+    CopyMemory(bitmap.ScanLine[i], pointer(integer(frame_rgba.data[0]) + bitmap.Width * 4 * i), bitmap.Width * 4);
 end;
 
 var
-  ret                   : integer = 0;
-  pkt                   : AVPacket;
-  fmt_ctx               : PAVFormatContext = nil;
-  input_file            : string;
-  st                    : PAVStream = nil;
-  codec_ctx             : PAVCodecContext = nil;
-  codec                 : PAVCodec = nil;
-  frame                 : PAVFrame = nil;
-  frame_rgba            : PAVFrame = nil;
-  scale_ctx             : PSwsContext = nil;
-
-  video_dst_data        : array[0..3] of PByte = (nil, nil, nil, nil);
-  video_dst_linesize    : array[0..3] of Integer;
-  video_dst_bufsize     : Integer;
-
-  frame_index           : integer;
-  read_frames           : integer;
-  frameFinished         : integer;
-
-  arg_o                 : string;
-  jpeg_filename         : string;
-
-  frame_bitmap          : TBitmap;
-  frame_jpeg            : TJPEGImage;
+  ret: integer = 0;
+  pkt: PAVPacket = nil;
+  fmt_ctx: PAVFormatContext = nil;
+  input_file: string;
+  st: PAVStream = nil;
+  codec_ctx: PAVCodecContext = nil;
+  codec: PAVCodec = nil;
+  frame: PAVFrame = nil;
+  frame_rgba: PAVFrame = nil;
+  scale_ctx: PSwsContext = nil;
+  video_stream_idx: integer;
+  frame_index: integer;
+  jpeg_filename: string;
+  arg_o: string;
+  frame_bitmap: TBitmap;
+  frame_jpeg: TJPEGImage;
 begin
   try
     ReportMemoryLeaksOnShutdown := true;
 
-
-    if (ParamCount < 3 ) then
+    if ParamCount < 3 then
     begin
       usage();
       exit;
@@ -85,135 +70,131 @@ begin
       exit;
     end;
 
+    frame_index := 0;
     if FindCmdLineSwitch('o', arg_o, True) then
-    begin
       frame_index := strtoint(arg_o);
-    end;
 
     if not FindCmdLineSwitch('save', jpeg_filename, True) then
-    begin
       jpeg_filename := '.\dump.jpeg';
-    end;
-
-    (* register codecs and formats and other lavf/lavc components *)
-    av_register_all();
-    av_log_set_level(AV_LOG_DEBUG);
 
     fmt_ctx := avformat_alloc_context();
     if not assigned(fmt_ctx) then
-    begin
       raise Exception.Create('Error allocate avformat context');
-    end;
 
-    ret := avformat_open_input(fmt_ctx, PAnsiChar(ansistring(input_file)), nil,  nil);
-    if (ret < 0) then
-    begin
+    ret := avformat_open_input(fmt_ctx, PAnsiChar(ansistring(input_file)), nil, nil);
+    if ret < 0 then
       raise Exception.Create('Could not open input');
-    end;
 
     ret := avformat_find_stream_info(fmt_ctx, nil);
-    if (ret < 0)  then
-    begin
+    if ret < 0 then
       raise Exception.Create('Could not find stream information');
-    end;
 
     av_dump_format(fmt_ctx, 0, PAnsiChar(ansistring(input_file)), 0);
 
     codec := nil;
     ret := av_find_best_stream(fmt_ctx, AVMEDIA_TYPE_VIDEO, -1, -1, codec, 0);
     if ret < 0 then
-    begin
       raise Exception.CreateFmt('Could not find %s stream', [string(ansistring(av_get_media_type_string(AVMEDIA_TYPE_VIDEO)))]);
-    end;
 
-    // get main video stram
-    st := PPtrIdx(fmt_ctx^.streams, ret);
-    codec_ctx := st.codec;
+    video_stream_idx := ret;
+    st := fmt_ctx.streams[video_stream_idx];
 
-    (* find decoder for the stream *)
-    codec := avcodec_find_decoder(codec_ctx.codec_id);
+    codec := avcodec_find_decoder(st.codecpar.codec_id);
     if not Assigned(codec) then
-    begin
-     raise Exception.CreateFmt('Failed to find %s codec', [PAnsiChar(@st^.codec.codec.name[0])]);
-    end;
+      raise Exception.CreateFmt('Failed to find %s codec', [string(ansistring(avcodec_get_name(st.codecpar.codec_id)))]);
 
-    (* Init the decoders*)
+    codec_ctx := avcodec_alloc_context3(codec);
+    if not Assigned(codec_ctx) then
+      raise Exception.Create('Failed to allocate codec context');
+
+    ret := avcodec_parameters_to_context(codec_ctx, st.codecpar);
+    if ret < 0 then
+      raise Exception.Create('Failed to copy codec parameters');
+
     ret := avcodec_open2(codec_ctx, codec, nil);
     if ret < 0 then
-    begin
-      raise Exception.CreateFmt('Failed to open %s codec', [PAnsiChar(@st^.codec.codec.name[0])]);
-    end;
+      raise Exception.CreateFmt('Failed to open %s codec', [string(ansistring(codec.name))]);
 
     frame := av_frame_alloc();
     if not Assigned(frame) then
-    begin
       raise Exception.Create('Could not allocate frame');
-    end;
 
     frame_rgba := av_frame_alloc();
-    if not Assigned(frame) then
-    begin
-      raise Exception.Create('Could not allocate frame');
-    end;
-    avpicture_alloc(PAVPicture(frame_rgba), AV_PIX_FMT_RGB32, codec_ctx.width, codec_ctx.height );
+    if not Assigned(frame_rgba) then
+      raise Exception.Create('Could not allocate RGBA frame');
 
-    scale_ctx := sws_getContext(codec_ctx.width, codec_ctx.height, codec_ctx.pix_fmt,
-                                  codec_ctx.width, codec_ctx.height, AV_PIX_FMT_RGB32, SWS_BICUBIC, nil, nil, nil  );
+    ret := av_image_alloc(@frame_rgba.data[0], @frame_rgba.linesize[0], codec_ctx.width, codec_ctx.height, AV_PIX_FMT_RGB32, 1);
+    if ret < 0 then
+      raise Exception.Create('Could not allocate RGBA buffer');
+
+    scale_ctx := sws_getContext(codec_ctx.width, codec_ctx.height, codec_ctx.pix_fmt, codec_ctx.width, codec_ctx.height, AV_PIX_FMT_RGB32,
+      SWS_BICUBIC, nil, nil, nil);
 
     ret := av_seek_frame(fmt_ctx, st.index, frame_index, AVSEEK_FLAG_FRAME);
-    if( ret < 0) then
-    begin
-      raise Exception.CreateFmt('Error seeking to frame', [frame_index]);
-    end;
+    if ret < 0 then
+      raise Exception.CreateFmt('Error seeking to frame %d', [frame_index]);
 
-    read_frames := 0;
-    av_init_packet(@pkt);
-    pkt.data := nil;
-    pkt.size := 0;
-    while av_read_frame(fmt_ctx, @pkt) >= 0 do
+    pkt := av_packet_alloc();
+    if not Assigned(pkt) then
+      raise Exception.Create('Could not allocate packet');
+
+    while av_read_frame(fmt_ctx, pkt) >= 0 do
     begin
-      if pkt.stream_index = st.index then
-      begin
-        if codec_ctx^.codec_type = AVMEDIA_TYPE_VIDEO  then
+      try
+        if pkt.stream_index <> st.index then
+          Continue;
+
+        ret := avcodec_send_packet(codec_ctx, pkt);
+        if ret < 0 then
+          raise Exception.CreateFmt('Error submitting packet (%s)', [string(av_err2str(ret))]);
+
+        while ret >= 0 do
         begin
-          ret := avcodec_decode_video2(codec_ctx, frame, frameFinished, @pkt);
+          ret := avcodec_receive_frame(codec_ctx, frame);
+          if ret = AVERROR_EAGAIN then
+            Break;
+          if ret = AVERROR_EOF then
+            Break;
           if ret < 0 then
-          begin
             raise Exception.CreateFmt('Error decoding video frame (%s)', [string(av_err2str(ret))]);
-          end;
 
-          if frameFinished > 0  then
-          begin
-            sws_scale(scale_ctx, @frame.data, @frame.linesize, 0, codec_ctx.height, @frame_rgba.data, @frame_rgba.linesize );
+          sws_scale(scale_ctx, @frame.data, @frame.linesize, 0, codec_ctx.height, @frame_rgba.data, @frame_rgba.linesize);
 
-            frame_bitmap := TBitmap.Create;
+          frame_bitmap := TBitmap.Create;
+          try
+            SaveToBitmap(frame_rgba, codec_ctx.width, codec_ctx.height, frame_bitmap);
+            frame_jpeg := TJPEGImage.Create;
             try
-              SaveToBitmap(frame_rgba, codec_ctx.width, codec_ctx.height, frame_bitmap);
-              frame_jpeg := TJPEGImage.Create;
-              try
-                frame_jpeg.Assign(frame_bitmap);
-                frame_jpeg.CompressionQuality := 90;
-                frame_jpeg.Compress;
-                frame_jpeg.SaveToFile(jpeg_filename);
-              finally
-                FreeAndNil(frame_jpeg);
-              end;
+              frame_jpeg.Assign(frame_bitmap);
+              frame_jpeg.CompressionQuality := 90;
+              frame_jpeg.Compress;
+              frame_jpeg.SaveToFile(jpeg_filename);
             finally
-              FreeAndNil(frame_bitmap);
+              FreeAndNil(frame_jpeg);
             end;
-
-            break;
+          finally
+            FreeAndNil(frame_bitmap);
           end;
+
+          av_frame_unref(frame);
+          ret := AVERROR_EOF;
+          Break;
         end;
+      finally
+        av_packet_unref(pkt);
       end;
-      av_free_packet(@pkt);
+
+      if ret = AVERROR_EOF then
+        Break;
     end;
 
-
-    avcodec_close(codec_ctx);
+    avcodec_free_context(codec_ctx);
     avformat_close_input(fmt_ctx);
     av_frame_free(frame);
+    av_freep(@frame_rgba.data[0]);
     av_frame_free(frame_rgba);
+    av_packet_free(pkt);
+    sws_freeContext(scale_ctx);
 
     readln;
   except

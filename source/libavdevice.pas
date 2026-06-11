@@ -52,46 +52,6 @@ function avdevice_license(): pAnsiChar; cdecl; external avdevice_dll;
 // void avdevice_register_all(void);
 procedure avdevice_register_all(); cdecl; external avdevice_dll;
 
-(* *
-  * Audio input devices iterator.
-  *
-  * If d is NULL, returns the first registered input audio/video device,
-  * if d is non-NULL, returns the next registered input audio/video device after d
-  * or NULL if d is the last one.
-*)
-// AVInputFormat *av_input_audio_device_next(AVInputFormat  *d);
-function av_input_audio_device_next(d: pAVInputFormat): pAVInputFormat; cdecl; external avdevice_dll;
-
-(* *
-  * Video input devices iterator.
-  *
-  * If d is NULL, returns the first registered input audio/video device,
-  * if d is non-NULL, returns the next registered input audio/video device after d
-  * or NULL if d is the last one.
-*)
-// AVInputFormat *av_input_video_device_next(AVInputFormat  *d);
-function av_input_video_device_next(d: pAVInputFormat): pAVInputFormat; cdecl; external avdevice_dll;
-
-(* *
-  * Audio output devices iterator.
-  *
-  * If d is NULL, returns the first registered output audio/video device,
-  * if d is non-NULL, returns the next registered output audio/video device after d
-  * or NULL if d is the last one.
-*)
-// AVOutputFormat *av_output_audio_device_next(AVOutputFormat *d);
-function av_output_audio_device_next(d: pAVOutputFormat): pAVOutputFormat; cdecl; external avdevice_dll;
-
-(* *
-  * Video output devices iterator.
-  *
-  * If d is NULL, returns the first registered output audio/video device,
-  * if d is non-NULL, returns the next registered output audio/video device after d
-  * or NULL if d is the last one.
-*)
-// AVOutputFormat *av_output_video_device_next(AVOutputFormat *d);
-function av_output_video_device_next(d: pAVOutputFormat): pAVOutputFormat; cdecl; external avdevice_dll;
-
 type
   pAVDeviceRect = ^AVDeviceRect;
 

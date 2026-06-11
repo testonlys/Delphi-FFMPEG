@@ -35,6 +35,10 @@ backup/
 buildall
 result/*.*
 
+# FFmpeg DLL download artifacts (see bin/download_ffmpeg_dll.ps1)
+bin/ffmpeg.zip
+bin/temp_extract/
+
 # Delphi compiler-generated binaries (safe to delete)
 *.exe
 *.dll

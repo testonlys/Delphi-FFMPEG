@@ -1714,59 +1714,20 @@ type
   pAVPacket = ^AVPacket;
 
   AVPacket = record
-    (*
-      * A reference to the reference-counted buffer where the packet data is
-      * stored.
-      * May be NULL, then the packet data is not reference-counted.
-    *)
     buf: pAVBufferRef;
-    (*
-      * Presentation timestamp in AVStream->time_base units; the time at which
-      * the decompressed packet will be presented to the user.
-      * Can be AV_NOPTS_VALUE if it is not stored in the file.
-      * pts MUST be larger or equal to dts as presentation cannot happen before
-      * decompression, unless one wants to view hex dumps. Some formats misuse
-      * the terms dts and pts/cts to mean something different. Such timestamps
-      * must be converted to true pts/dts before they are stored in AVPacket.
-    *)
     pts: int64_t;
-    (*
-      * Decompression timestamp in AVStream->time_base units; the time at which
-      * the packet is decompressed.
-      * Can be AV_NOPTS_VALUE if it is not stored in the file.
-    *)
     dts: int64_t;
     data: puint8_t;
     size: int;
     stream_index: int;
-    (*
-      * A combination of AV_PKT_FLAG values
-    *)
     flags: int;
-    (*
-      * Additional packet data that can be provided by the container.
-      * Packet can contain several types of side information.
-    *)
     side_data: pAVPacketSideData;
     side_data_elems: int;
-
-    (*
-      * Duration of this packet in AVStream->time_base units, 0 if unknown.
-      * Equals next_pts - this_pts in presentation order.
-    *)
     duration: int64_t;
-
-    pos: int64_t; // < byte position in stream, -1 if unknown
-
-{$IFDEF FF_API_CONVERGENCE_DURATION}
-    (*
-      * @deprecated Same as the duration field, but as int64_t. This was required
-      * for Matroska subtitles, whose duration values could overflow when the
-      * duration field was still an int.
-    *)
-    // attribute_deprecated
-    convergence_duration: int64_t deprecated;
-{$ENDIF}
+    pos: int64_t;
+    opaque: Pointer;
+    opaque_ref: pAVBufferRef;
+    time_base: AVRational;
   end;
 
   AVSideDataParamChangeFlags = (                      //
@@ -1829,7 +1790,7 @@ type
     pix_fmts: pAVPixelFormat;          // < array of supported pixel formats, or NULL if unknown, array is terminated by -1
     supported_samplerates: pInt;       // < array of supported audio samplerates, or NULL if unknown, array is terminated by 0
     sample_fmts: pAVSampleFormat;      // < array of supported sample formats, or NULL if unknown, array is terminated by -1
-    channel_layouts: puint64_t;        // < array of support channel layouts, or NULL if unknown. array is terminated by 0
+    ch_layouts: pAVChannelLayout;      // < array of support channel layouts, or NULL if unknown. array is terminated by 0
     max_lowres: uint8_t;               // < maximum value for lowres supported by the decoder
     priv_class: pAVClass;              // < AVClass for the private context
     profiles: pAVProfile;              // < array of recognized profiles, or NULL if unknown, array is terminated by {FF_PROFILE_UNKNOWN}
@@ -2601,7 +2562,6 @@ type
 
     (* audio only *)
     sample_rate: int; // < samples per second
-    channels: int;    // < number of audio channels
 
     (*
       * audio sample format
@@ -2648,17 +2608,8 @@ type
 
     (*
       * Audio channel layout.
-      * - encoding: set by user.
-      * - decoding: set by user, may be overwritten by libavcodec.
     *)
-    channel_layout: uint64_t;
-
-    (*
-      * Request decoder to use this channel layout if it can (0 for default)
-      * - encoding: unused
-      * - decoding: Set by user.
-    *)
-    request_channel_layout: uint64_t;
+    ch_layout: AVChannelLayout;
 
     (*
       * Type of service that the audio stream conveys.
@@ -4667,112 +4618,6 @@ function avcodec_enum_to_chroma_pos(var xpos: int; ypos: int; pos: AVChromaLocat
 *)
 // enum AVChromaLocation avcodec_chroma_pos_to_enum(int xpos, int ypos);
 function avcodec_chroma_pos_to_enum(xpos, ypos: int): AVChromaLocation; cdecl; external avcodec_dll;
-
-(*
-  * Decode the audio frame of size avpkt->size from avpkt->data into frame.
-  *
-  * Some decoders may support multiple frames in a single AVPacket. Such
-  * decoders would then just decode the first frame and the return value would be
-  * less than the packet size. In this case, avcodec_decode_audio4 has to be
-  * called again with an AVPacket containing the remaining data in order to
-  * decode the second frame, etc...  Even if no frames are returned, the packet
-  * needs to be fed to the decoder with remaining data until it is completely
-  * consumed or an error occurs.
-  *
-  * Some decoders (those marked with AV_CODEC_CAP_DELAY) have a delay between input
-  * and output. This means that for some packets they will not immediately
-  * produce decoded output and need to be flushed at the end of decoding to get
-  * all the decoded data. Flushing is done by calling this function with packets
-  * with avpkt->data set to NULL and avpkt->size set to 0 until it stops
-  * returning samples. It is safe to flush even those decoders that are not
-  * marked with AV_CODEC_CAP_DELAY, then no samples will be returned.
-  *
-  * @warning The input buffer, avpkt->data must be AV_INPUT_BUFFER_PADDING_SIZE
-  *          larger than the actual read bytes because some optimized bitstream
-  *          readers read 32 or 64 bits at once and could read over the end.
-  *
-  * @note The AVCodecContext MUST have been opened with @ref avcodec_open2()
-  * before packets may be fed to the decoder.
-  *
-  * @param      avctx the codec context
-  * @param[out] frame The AVFrame in which to store decoded audio samples.
-  *                   The decoder will allocate a buffer for the decoded frame by
-  *                   calling the AVCodecContext.get_buffer2() callback.
-  *                   When AVCodecContext.refcounted_frames is set to 1, the frame is
-  *                   reference counted and the returned reference belongs to the
-  *                   caller. The caller must release the frame using av_frame_unref()
-  *                   when the frame is no longer needed. The caller may safely write
-  *                   to the frame if av_frame_is_writable() returns 1.
-  *                   When AVCodecContext.refcounted_frames is set to 0, the returned
-  *                   reference belongs to the decoder and is valid only until the
-  *                   next call to this function or until closing or flushing the
-  *                   decoder. The caller may not write to it.
-  * @param[out] got_frame_ptr Zero if no frame could be decoded, otherwise it is
-  *                           non-zero. Note that this field being set to zero
-  *                           does not mean that an error has occurred. For
-  *                           decoders with AV_CODEC_CAP_DELAY set, no given decode
-  *                           call is guaranteed to produce a frame.
-  * @param[in]  avpkt The input AVPacket containing the input buffer.
-  *                   At least avpkt->data and avpkt->size should be set. Some
-  *                   decoders might also require additional fields to be set.
-  * @return A negative error code is returned if an error occurred during
-  *         decoding, otherwise the number of bytes consumed from the input
-  *         AVPacket is returned.
-  *
-  * @deprecated Use avcodec_send_packet() and avcodec_receive_frame().
-*)
-// attribute_deprecated int avcodec_decode_audio4(AVCodecContext * avctx, AVFrame * frame, int * got_frame_ptr, const AVPacket * avpkt);
-function avcodec_decode_audio4(avctx: pAVCodecContext; frame: pAVFrame; var got_frame_ptr: int; const avpkt: pAVPacket): int; cdecl; external avcodec_dll;
-  deprecated;
-
-(*
-  * Decode the video frame of size avpkt->size from avpkt->data into picture.
-  * Some decoders may support multiple frames in a single AVPacket, such
-  * decoders would then just decode the first frame.
-  *
-  * @warning The input buffer must be AV_INPUT_BUFFER_PADDING_SIZE larger than
-  * the actual read bytes because some optimized bitstream readers read 32 or 64
-  * bits at once and could read over the end.
-  *
-  * @warning The end of the input buffer buf should be set to 0 to ensure that
-  * no overreading happens for damaged MPEG streams.
-  *
-  * @note Codecs which have the AV_CODEC_CAP_DELAY capability set have a delay
-  * between input and output, these need to be fed with avpkt->data=NULL,
-  * avpkt->size=0 at the end to return the remaining frames.
-  *
-  * @note The AVCodecContext MUST have been opened with @ref avcodec_open2()
-  * before packets may be fed to the decoder.
-  *
-  * @param avctx the codec context
-  * @param[out] picture The AVFrame in which the decoded video frame will be stored.
-  *             Use av_frame_alloc() to get an AVFrame. The codec will
-  *             allocate memory for the actual bitmap by calling the
-  *             AVCodecContext.get_buffer2() callback.
-  *             When AVCodecContext.refcounted_frames is set to 1, the frame is
-  *             reference counted and the returned reference belongs to the
-  *             caller. The caller must release the frame using av_frame_unref()
-  *             when the frame is no longer needed. The caller may safely write
-  *             to the frame if av_frame_is_writable() returns 1.
-  *             When AVCodecContext.refcounted_frames is set to 0, the returned
-  *             reference belongs to the decoder and is valid only until the
-  *             next call to this function or until closing or flushing the
-  *             decoder. The caller may not write to it.
-  *
-  * @param[in] avpkt The input AVPacket containing the input buffer.
-  *            You can create such packet with av_init_packet() and by then setting
-  *            data and size, some decoders might in addition need other fields like
-  *            flags&AV_PKT_FLAG_KEY. All decoders are designed to use the least
-  *            fields possible.
-  * @param[in,out] got_picture_ptr Zero if no frame could be decompressed, otherwise, it is nonzero.
-  * @return On error a negative value is returned, otherwise the number of bytes
-  * used or zero if no frame could be decompressed.
-  *
-  * @deprecated Use avcodec_send_packet() and avcodec_receive_frame().
-*)
-// attribute_deprecated int avcodec_decode_video2(AVCodecContext * avctx, AVFrame * picture, int * got_picture_ptr, const AVPacket * avpkt);
-function avcodec_decode_video2(avctx: pAVCodecContext; picture: pAVFrame; var got_picture_ptr: int; const avpkt: pAVPacket): int; cdecl; external avcodec_dll;
-  deprecated;
 
 (*
   * Decode a subtitle message.

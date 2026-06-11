@@ -238,8 +238,6 @@ begin
     Exit;
   end;
 
-  av_register_all();
-
   type_ := av_hwdevice_find_type_by_name(PAnsiChar(AnsiString(ParamStr(1))));
   hw_pix_fmt := find_fmt_by_hw_type(type_);
   if hw_pix_fmt = AV_PIX_FMT_NONE then

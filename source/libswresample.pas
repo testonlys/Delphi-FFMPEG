@@ -231,13 +231,14 @@ function swr_is_initialized(s: pSwrContext): int; cdecl; external swresample_dll
   * @see swr_init(), swr_free()
   * @return NULL on error, allocated context otherwise
 *)
-// struct SwrContext *swr_alloc_set_opts(struct SwrContext *s,
-// int64_t out_ch_layout, enum AVSampleFormat out_sample_fmt, int out_sample_rate,
-// int64_t  in_ch_layout, enum AVSampleFormat  in_sample_fmt, int  in_sample_rate,
-// int log_offset, void *log_ctx);
-function swr_alloc_set_opts(s: pSwrContext; out_ch_layout: int64_t; out_sample_fmt: AVSampleFormat; out_sample_rate: int;
-  in_ch_layout: int64_t; in_sample_fmt: AVSampleFormat; in_sample_rate: int; log_offset: int; log_ctx: Pointer): pSwrContext; cdecl;
-  external swresample_dll;
+// int swr_alloc_set_opts2(struct SwrContext **ps,
+//                         const AVChannelLayout *out_ch_layout, enum AVSampleFormat out_sample_fmt, int out_sample_rate,
+//                         const AVChannelLayout *in_ch_layout,  enum AVSampleFormat in_sample_fmt,  int in_sample_rate,
+//                         int log_offset, void *log_ctx);
+function swr_alloc_set_opts2(var ps: pSwrContext;
+  const out_ch_layout: pAVChannelLayout; out_sample_fmt: AVSampleFormat; out_sample_rate: int;
+  const in_ch_layout: pAVChannelLayout; in_sample_fmt: AVSampleFormat; in_sample_rate: int;
+  log_offset: int; log_ctx: Pointer): int; cdecl; external swresample_dll;
 (* *
   * @}
   *

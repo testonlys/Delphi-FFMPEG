@@ -121,8 +121,6 @@ begin
   filename := ParamStr(1);
   outfilename := ParamStr(2);
 
-  avcodec_register_all();
-
   pkt := av_packet_alloc();
   if not Assigned(pkt) then
   begin

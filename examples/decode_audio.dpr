@@ -82,7 +82,7 @@ begin
       Exit;
     end;
     for i := 0 to frame.nb_samples - 1 do
-      for ch := 0 to dec_ctx.channels - 1 do
+      for ch := 0 to dec_ctx.ch_layout.nb_channels - 1 do
         FileWrite(outfile, PByte(Integer(frame.data[ch]) + data_size * i)^, data_size);
   end;
   Result := True;
@@ -115,9 +115,6 @@ begin
   end;
   filename := ParamStr(1);
   outfilename := ParamStr(2);
-
-  (* register all the codecs *)
-  avcodec_register_all();
 
   pkt := av_packet_alloc();
 

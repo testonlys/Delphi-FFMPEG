@@ -89,8 +89,6 @@ begin
   in_filename := PAnsiChar(AnsiString(ParamStr(1)));
   out_filename := PAnsiChar(AnsiString(ParamStr(2)));
 
-  av_register_all();
-
   ret := avformat_open_input(ifmt_ctx, in_filename, nil, nil);
   if ret < 0 then
   begin

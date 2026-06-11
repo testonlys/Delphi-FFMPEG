@@ -524,7 +524,7 @@ type
     h: int;                          // < agreed upon image height
     sample_aspect_ratio: AVRational; // < agreed upon sample aspect ratio
     (* These parameters apply only to audio *)
-    channel_layout: uint64_t; // < channel layout of current buffer (see libavutil/channel_layout.h)
+    ch_layout: AVChannelLayout; // < channel layout of current buffer (see libavutil/channel_layout.h)
     sample_rate: int;         // < samples per second
 
     format: int; // < agreed upon media format

@@ -145,33 +145,11 @@ fail:
   Result := ret;
 end;
 
-function del_op(const url: PAnsiChar): Integer;
-var
-  ret: Integer;
-begin
-  ret := avpriv_io_delete(url);
-  if ret < 0 then
-    // av_log(nil, AV_LOG_ERROR, 'Cannot delete "%s": %s.'#10, url, av_err2str(ret));
-    av_log(nil, AV_LOG_ERROR, 'Cannot delete "%s": %s.'#10, url, PAnsiChar(AnsiString(print_error('', ret))));
-  Result := ret;
-end;
-
-function move_op(const src, dst: PAnsiChar): Integer;
-var
-  ret: Integer;
-begin
-  ret := avpriv_io_move(src, dst);
-  if ret < 0 then
-    // av_log(nil, AV_LOG_ERROR, 'Cannot move "%s" into "%s": %s.'#10, src, dst, av_err2str(ret));
-    av_log(nil, AV_LOG_ERROR, 'Cannot move "%s" into "%s": %s.'#10, src, dst, PAnsiChar(AnsiString(print_error('', ret))));
-  Result := ret;
-end;
-
 procedure usage(const program_name: string);
 begin
-  Writeln(ErrOutput, Format('usage: %s OPERATION entry1 [entry2]' + sLineBreak + 'API example program to show how to manipulate resources '
-    + 'accessed through AVIOContext.' + sLineBreak + 'OPERATIONS:' + sLineBreak + 'list      list content of the directory' + sLineBreak +
-    'move      rename content in directory' + sLineBreak + 'del       delete content in directory' + sLineBreak, [program_name]));
+  Writeln(ErrOutput, Format('usage: %s list DIRECTORY' + sLineBreak + 'API example program to show how to list resources ' +
+    'accessed through AVIOContext.' + sLineBreak + 'Note: move/delete operations were removed because they relied on ' +
+    'private FFmpeg APIs unavailable in shared DLL builds.' + sLineBreak, [program_name]));
 end;
 
 function main(): Integer;
@@ -189,7 +167,6 @@ begin
   end;
 
   (* register codecs and formats and other lavf/lavc components *)
-  av_register_all();
   avformat_network_init();
 
   op := ParamStr(1);
@@ -202,26 +179,6 @@ begin
     end
     else
       ret := list_op(ParamStr(2));
-  end
-  else if op = 'del' then
-  begin
-    if ParamCount < 2 then
-    begin
-      av_log(nil, AV_LOG_INFO, 'Missing argument for del operation.'#10);
-      ret := AVERROR_EINVAL;
-    end
-    else
-      ret := del_op(PAnsiChar(AnsiString(ParamStr(2))));
-  end
-  else if op = 'move' then
-  begin
-    if ParamCount < 3 then
-    begin
-      av_log(nil, AV_LOG_INFO, 'Missing argument for move operation.'#10);
-      ret := AVERROR_EINVAL;
-    end
-    else
-      ret := move_op(PAnsiChar(AnsiString(ParamStr(2))), PAnsiChar(AnsiString(ParamStr(3))));
   end
   else
   begin
